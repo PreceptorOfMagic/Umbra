@@ -4,6 +4,16 @@ Prepared 2026-10-08. This is a local test candidate; no public release tag or
 public distribution has been created. Runtime release qualification is tracked
 in `docs/release-installer-audit.md`.
 
+## Umbra 0.5.4 for Windows
+
+Built from the same pinned inputs as 0.5.0 below, with the MSYS2 library updates and HidHide of 0.5.1, except:
+
+- GPU HEVC: v12d, from `experimental/gpu-hevc` of the public Eclipse repository at tag `eclipse-v1.3.8`. It adds
+  Intel GPUs (`src/d3d11_interop.h`) and a cache of compiled GPU programs (`src/program_cache.h`). The kernels are
+  byte-identical to v12b. Its source is in `umbra-0.5.4-external-source-update.tar.gz`.
+- Built with `BUILD_VERSION=0.5.4`; `NSIS.template.in` comes from the CMake used, edited by
+  `cmake/packaging/windows_nsis.cmake`.
+
 ## Source delivery
 
 The sibling `umbra-project-source.tar.gz` contains the committed Umbra build
