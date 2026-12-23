@@ -174,8 +174,9 @@ uninst_repair:
   Pop $2
   ClearErrors
   Goto inst]=])
-string(REPLACE "UMBRA_SERVICE_COMMON" "${CMAKE_SOURCE_DIR}/src_assets/windows/misc/service/service-common.bat"
-        UMBRA_NSIS_REPAIR "${UMBRA_NSIS_REPAIR}")
+# makensis finds a File only by a path with backslashes.
+string(REPLACE "/" "\\" UMBRA_SERVICE_COMMON "${CMAKE_SOURCE_DIR}/src_assets/windows/misc/service/service-common.bat")
+string(REPLACE "UMBRA_SERVICE_COMMON" "${UMBRA_SERVICE_COMMON}" UMBRA_NSIS_REPAIR "${UMBRA_NSIS_REPAIR}")
 string(REPLACE "${UMBRA_NSIS_FAILED}" "${UMBRA_NSIS_REPAIR}" UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
 set(UMBRA_NSIS_TEMPLATE_DIR "${CMAKE_BINARY_DIR}/nsis-template")
 file(WRITE "${UMBRA_NSIS_TEMPLATE_DIR}/NSIS.template.in" "${UMBRA_NSIS_TEMPLATE}")
