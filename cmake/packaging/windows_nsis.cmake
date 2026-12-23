@@ -167,6 +167,12 @@ endif()
 set(UMBRA_NSIS_REPAIR [=[uninst_failed:
   MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "The installed version could not be removed completely.$\n$\nSetup can repair it by installing over it. Your settings and paired devices are kept." /SD IDOK IDOK uninst_repair
   Abort
+uninst_keep:
+  # $0 is the old version's "<folder>\Uninstall.exe", in quotes: $3 = its folder.
+  StrCpy $3 $0 1
+  StrCmp $3 '"' 0 +2
+  StrCpy $0 $0 -1 1
+  StrCpy $3 $0 -14
 uninst_repair:
   InitPluginsDir
   File "/oname=$PLUGINSDIR\service-common.bat" "UMBRA_SERVICE_COMMON"
@@ -178,6 +184,15 @@ uninst_repair:
 string(REPLACE "/" "\\" UMBRA_SERVICE_COMMON "${CMAKE_SOURCE_DIR}/src_assets/windows/misc/service/service-common.bat")
 string(REPLACE "UMBRA_SERVICE_COMMON" "${UMBRA_SERVICE_COMMON}" UMBRA_NSIS_REPAIR "${UMBRA_NSIS_REPAIR}")
 string(REPLACE "${UMBRA_NSIS_FAILED}" "${UMBRA_NSIS_REPAIR}" UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
+# "No" to uninstalling the old version is the same installation over it: with the service still running, setup stopped at
+# "Error opening file for writing: sunshine.exe" (measured 2026-12-23).
+set(UMBRA_NSIS_KEEP "/SD IDYES IDYES uninst IDNO inst")
+string(FIND "${UMBRA_NSIS_TEMPLATE}" "${UMBRA_NSIS_KEEP}" UMBRA_NSIS_KEEP_AT)
+if(UMBRA_NSIS_KEEP_AT EQUAL -1)
+    message(FATAL_ERROR "This CMake's NSIS template has changed: review the keep-old-version edit in windows_nsis.cmake.")
+endif()
+string(REPLACE "${UMBRA_NSIS_KEEP}" "/SD IDYES IDYES uninst IDNO uninst_keep"
+        UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
 set(UMBRA_NSIS_TEMPLATE_DIR "${CMAKE_BINARY_DIR}/nsis-template")
 file(WRITE "${UMBRA_NSIS_TEMPLATE_DIR}/NSIS.template.in" "${UMBRA_NSIS_TEMPLATE}")
 
