@@ -97,3 +97,6 @@ src_assets/linux/misc/postinst
 
 # Optional shared-driver removal must propagate failure to the uninstaller.
 src_assets/windows/misc/gamepad/uninstall-gamepad.ps1
+
+# waits longer for a new virtual display on slow PCs
+src/platform/windows/virtual_display.cpp
