@@ -16,14 +16,14 @@ if errorlevel 1 goto failed
 echo ================
 echo Removing the old driver... It's OK to show an error if you're installing the driver for the first time.
 
-nefconc.exe --remove-device-node --hardware-id root\sudomaker\sudovda --class-guid "4D36E968-E325-11CE-BFC1-08002BE10318"
+"%~dp0nefconc.exe" --remove-device-node --hardware-id root\sudomaker\sudovda --class-guid "4D36E968-E325-11CE-BFC1-08002BE10318"
 
 echo ================
 echo Installing the new driver...
 
-nefconc.exe --create-device-node --class-name Display --class-guid "4D36E968-E325-11CE-BFC1-08002BE10318" --hardware-id root\sudomaker\sudovda
+"%~dp0nefconc.exe" --create-device-node --class-name Display --class-guid "4D36E968-E325-11CE-BFC1-08002BE10318" --hardware-id root\sudomaker\sudovda
 if errorlevel 1 goto failed
-nefconc.exe --install-driver --inf-path "SudoVDA.inf"
+"%~dp0nefconc.exe" --install-driver --inf-path "SudoVDA.inf"
 set "INSTALL_RESULT=%ERRORLEVEL%"
 
 echo ================
