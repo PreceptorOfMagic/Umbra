@@ -65,4 +65,7 @@ elseif(UNIX)
     endif()
 endif()
 
+if(UMBRA_NSIS_TEMPLATE_DIR)
+    list(PREPEND CMAKE_MODULE_PATH "${UMBRA_NSIS_TEMPLATE_DIR}")
+endif()
 include(CPack)

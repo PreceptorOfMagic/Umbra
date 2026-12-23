@@ -71,6 +71,9 @@ namespace nvhttp {
    *  meaningful with bit 2: a host reporting bit 2 without bit 3 is a KNOWN "no", not an unknown. */
   constexpr int CAP_GPU_HEVC = 8;
   // UmbraCaps bit 4: host_monitor::CAP_MONITOR_OFF (umbraMonitorOff on /launch and /resume).
+  /** UmbraCaps bit 5: the encoder of bit 3 also opens on Intel GPUs (Windows, from 0.5.4; before that it refused
+   *  every make but NVIDIA and AMD, while bit 3 still said it was installed). */
+  constexpr int CAP_GPU_HEVC_INTEL = 32;
 }  // namespace nvhttp
 
 namespace nvhttp {
@@ -1045,12 +1048,15 @@ namespace nvhttp {
     // Umbra: always present, so a client can tell this build from stock Apollo/Sunshine; bits = features.
     // Umbra caps: bit 0 wired pin (wired_pin.h), bit 1 host log for a paired client's support bundle (/umbralog),
     // bit 2 built-in co-op pane + per-launch co-op tuning, bit 3 GPU HEVC co-op encoder installed,
-    // bit 4 physical monitor off on request (umbraMonitorOff, host_monitor.h).
+    // bit 4 physical monitor off on request (umbraMonitorOff, host_monitor.h), bit 5 bit 3's encoder accepts Intel.
     {
       int caps = (wired_pin::supported() ? wired_pin::CAP_WIRED_PIN : 0) | CAP_HOST_LOG | CAP_COOP_PANE |
                  (host_monitor::supported() ? host_monitor::CAP_MONITOR_OFF : 0);
       if (proc::gpu_hevc_encoder_installed()) {
         caps |= CAP_GPU_HEVC;
+#ifdef _WIN32
+        caps |= CAP_GPU_HEVC_INTEL;
+#endif
       }
       tree.put("root.UmbraCaps", caps);
     }

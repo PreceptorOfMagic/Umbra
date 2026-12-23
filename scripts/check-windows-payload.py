@@ -9,7 +9,7 @@ import sys
 
 REQUIRED = (
     'sunshine.exe', 'aurora-link.exe', 'zlib1.dll', 'tools/sunshinesvc.exe',
-    'scripts/install-service.bat', 'scripts/uninstall-service.bat',
+    'scripts/install-service.bat', 'scripts/uninstall-service.bat', 'scripts/service-common.bat',
     'scripts/install-gamepad.ps1', 'scripts/vigembus_installer.exe',
     'drivers/sudovda/SudoVDA.inf', 'drivers/sudovda/SudoVDA.dll',
     'drivers/sudovda/sudovda.cat', 'drivers/sudovda/sudovda.cer',

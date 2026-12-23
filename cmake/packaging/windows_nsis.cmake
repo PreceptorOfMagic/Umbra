@@ -45,7 +45,19 @@ SET(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
         nsExec::ExecToLog '\\\"$INSTDIR\\\\scripts\\\\install-service.bat\\\"'
         Pop $0
         StrCmp $0 0 HostServiceReady
-        MessageBox MB_OK|MB_ICONSTOP 'Host service setup failed (code $0). Files have been retained; resolve the error and retry.' /SD IDOK
+        StrCmp $0 20 0 HostServiceFailed
+        MessageBox MB_OK|MB_ICONEXCLAMATION 'Umbra is installed, but its service has not started yet. Restart this PC and Umbra starts by itself. If it still does not run, the reason is in ProgramData\\\\Umbra\\\\install-service.log.' /SD IDOK
+        SetRebootFlag true
+        Goto HostServiceReady
+        HostServiceFailed:
+        ReadEnvStr $1 ProgramData
+        StrCpy $2 ''
+        ClearErrors
+        FileOpen $3 '$1\\\\Umbra\\\\install-service-reason.txt' r
+        IfErrors +3 0
+        FileRead $3 $2
+        FileClose $3
+        MessageBox MB_OK|MB_ICONSTOP 'The Umbra service could not be set up (code $0). $2 Details: $1\\\\Umbra\\\\install-service.log' /SD IDOK
         Abort
         HostServiceReady:
         IfFileExists \\\"$INSTDIR\\\\scripts\\\\autostart-service.bat\\\" 0 HostAutostartReady
@@ -139,6 +151,34 @@ set(CPACK_NSIS_DELETE_ICONS_EXTRA
 
 # Checking for previous installed versions
 set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL "ON")
+
+# A FAILED UNINSTALL OF THE OLD VERSION MUST NOT BLOCK THE NEW ONE. CPack's template answers it with "Uninstall failed."
+# and quits, so a half-finished installation could be neither repaired nor removed (report 2026-12-23). Offer to install
+# over it instead, after stopping its service so its files can be replaced. CPack looks for NSIS.template.in along
+# CMAKE_MODULE_PATH first (set in common.cmake just before include(CPack)); the edit is checked, not assumed.
+file(READ "${CMAKE_ROOT}/Modules/Internal/CPack/NSIS.template.in" UMBRA_NSIS_TEMPLATE)
+set(UMBRA_NSIS_FAILED [=[uninst_failed:
+  MessageBox MB_OK|MB_ICONSTOP "Uninstall failed."
+  Abort]=])
+string(FIND "${UMBRA_NSIS_TEMPLATE}" "${UMBRA_NSIS_FAILED}" UMBRA_NSIS_FAILED_AT)
+if(UMBRA_NSIS_FAILED_AT EQUAL -1)
+    message(FATAL_ERROR "This CMake's NSIS template has changed: review the failed-uninstall edit in windows_nsis.cmake.")
+endif()
+set(UMBRA_NSIS_REPAIR [=[uninst_failed:
+  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "The installed version could not be removed completely.$\n$\nSetup can repair it by installing over it. Your settings and paired devices are kept." /SD IDOK IDOK uninst_repair
+  Abort
+uninst_repair:
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\service-common.bat" "UMBRA_SERVICE_COMMON"
+  nsExec::Exec '"$PLUGINSDIR\service-common.bat" stop ApolloService "$3\tools\sunshinesvc.exe"'
+  Pop $2
+  ClearErrors
+  Goto inst]=])
+string(REPLACE "UMBRA_SERVICE_COMMON" "${CMAKE_SOURCE_DIR}/src_assets/windows/misc/service/service-common.bat"
+        UMBRA_NSIS_REPAIR "${UMBRA_NSIS_REPAIR}")
+string(REPLACE "${UMBRA_NSIS_FAILED}" "${UMBRA_NSIS_REPAIR}" UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
+set(UMBRA_NSIS_TEMPLATE_DIR "${CMAKE_BINARY_DIR}/nsis-template")
+file(WRITE "${UMBRA_NSIS_TEMPLATE_DIR}/NSIS.template.in" "${UMBRA_NSIS_TEMPLATE}")
 
 # set(CPACK_NSIS_HELP_LINK "https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2getting__started.html")
 # set(CPACK_NSIS_URL_INFO_ABOUT "${CMAKE_PROJECT_HOMEPAGE_URL}")
