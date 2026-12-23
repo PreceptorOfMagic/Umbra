@@ -1060,6 +1060,11 @@ namespace nvhttp {
       }
       tree.put("root.UmbraCaps", caps);
     }
+    // Umbra: which make of GPU encodes here. Co-op needs both PCs to encode alike, and Eclipse otherwise has to ASK the
+    // user, where a wrong answer (easy on a laptop with two GPUs) gives a session that cannot join its halves.
+    if (const auto vendor = video::encoder_vendor(); !vendor.empty()) {
+      tree.put("root.EncoderVendor", std::string {vendor});
+    }
 
     tree.put("root.PairStatus", pair_status);
 

@@ -343,6 +343,10 @@ namespace video {
   extern int active_hevc_mode;
   extern int active_av1_mode;
   extern bool last_encoder_probe_supported_ref_frames_invalidation;
+
+  /** The make of the encoder this host uses, as serverinfo's EncoderVendor: "nvidia", "amd", "intel" or
+   *  "software". Empty before the first probe, and for an encoder family shared by several makes (VAAPI). */
+  std::string_view encoder_vendor();
   extern std::array<bool, 3> last_encoder_probe_supported_yuv444_for_codec;  // 0 - H.264, 1 - HEVC, 2 - AV1
 
   void capture(

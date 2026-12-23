@@ -1089,6 +1089,23 @@ namespace video {
   };
 
   static encoder_t *chosen_encoder;
+
+  std::string_view encoder_vendor() {
+    const auto *encoder = chosen_encoder;
+    if (!encoder) {
+      return {};
+    }
+    if (encoder->name == "nvenc"sv) {
+      return "nvidia"sv;
+    }
+    if (encoder->name == "quicksync"sv) {
+      return "intel"sv;
+    }
+    if (encoder->name == "amdvce"sv) {
+      return "amd"sv;
+    }
+    return encoder->name == "software"sv ? "software"sv : std::string_view {};
+  }
   int active_hevc_mode;
   int active_av1_mode;
   bool last_encoder_probe_supported_ref_frames_invalidation = false;
