@@ -671,15 +671,24 @@ std::wstring createVirtualDisplay(
 		return std::wstring();
 	}
 
-	// Umbra: up to 10 s, not 1.3 s. A slow PC needs longer to bring the display up, and giving up streams its physical
-	// screen instead (measured 2026-12-23 on a Surface Go). A PC that is ready sooner goes on as soon as it is.
+	// Umbra: up to 10 s, not 1.3 s. Giving up streams the physical screen instead, so a slow PC gets the time it
+	// needs; a PC that is ready sooner goes on as soon as it is.
 	uint32_t retryInterval = 20;
 	uint32_t waited = 0;
+	bool extended = false;
 	wchar_t deviceName[CCHDEVICENAME]{};
 	while (!GetAddedDisplayName(output, deviceName)) {
 		if (waited >= 10000) {
 			printf("[SUDOVDA] Cannot get name for newly added virtual display!\n");
 			return std::wstring();
+		}
+		// CONNECTED IS NOT ACTIVE. On a PC whose last choice was "PC screen only" (common on laptops and tablets) Windows
+		// connects the new display and leaves it off, so it never appears among the active paths this looks through.
+		// Extend the desktop onto it, which is what Windows does by itself everywhere else (Surface Go, 2026-12-23).
+		if (waited >= 1200 && !extended) {
+			extended = true;
+			const LONG result = SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_TOPOLOGY_EXTEND);
+			printf("[SUDOVDA] The new virtual display is connected but not active; extending the desktop: %ld\n", result);
 		}
 		Sleep(retryInterval);
 		waited += retryInterval;
