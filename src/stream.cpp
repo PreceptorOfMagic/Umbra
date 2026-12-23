@@ -24,6 +24,7 @@ extern "C" {
 #include "crypto.h"
 #include "display_device.h"
 #include "globals.h"
+#include "stream_volume.h"  // Umbra
 #include "host_monitor.h"
 #include "input.h"
 #include "logging.h"
@@ -420,6 +421,7 @@ namespace stream {
     std::string device_uuid;
     crypto::PERM permission;
     bool host_monitor_off = false;  // Umbra: umbraMonitorOff (host_monitor.h)
+    stream_volume::request_t volume;  // Umbra: umbraVolume / umbraAppVolumes (stream_volume.h)
 
     std::list<crypto::command_entry_t> do_cmds;
     std::list<crypto::command_entry_t> undo_cmds;
@@ -2074,6 +2076,7 @@ namespace stream {
       // If this is the last session, invoke the platform callbacks
       if (--running_sessions == 0) {
         host_monitor::sessions_stopped();  // Umbra: the physical monitor back for local use
+        stream_volume::sessions_stopped();  // Umbra: and the volumes
         bool revert_display_config {config::video.dd.config_revert_on_disconnect};
         if (proc::proc.running()) {
           proc::proc.pause();
@@ -2130,6 +2133,7 @@ namespace stream {
       if (++running_sessions == 1) {
         platf::streaming_will_start();
         host_monitor::session_started(session.host_monitor_off);  // Umbra: before the state commands
+        stream_volume::session_started(session.volume);
         proc::proc.resume();
       }
 
@@ -2175,6 +2179,7 @@ namespace stream {
       session->device_uuid = launch_session.unique_id;
       session->permission = launch_session.perm;
       session->host_monitor_off = launch_session.host_monitor_off;
+      session->volume = launch_session.volume;
 
       session->do_cmds = std::move(launch_session.client_do_cmds);
       session->undo_cmds = std::move(launch_session.client_undo_cmds);

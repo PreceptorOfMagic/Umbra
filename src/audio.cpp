@@ -16,6 +16,7 @@
 #include "globals.h"
 #include "logging.h"
 #include "platform/common.h"
+#include "stream_volume.h"
 #include "thread_safe.h"
 #include "utility.h"
 
@@ -197,6 +198,7 @@ namespace audio {
         }
       }
     }
+    stream_volume::sink_ready();  // Umbra
 
     auto frame_size = config.packetDuration * stream.sampleRate / 1000;
     auto mic = control->microphone(stream.mapping, stream.channelCount, stream.sampleRate, frame_size);

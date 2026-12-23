@@ -11,6 +11,7 @@
 
 // local includes
 #include "crypto.h"
+#include "stream_volume.h"
 #include "thread_safe.h"
 #ifdef APOLLO_BETA_PROFILE
 #include "beta_profile.h"
@@ -60,6 +61,8 @@ namespace rtsp_stream {
     // Umbra: the client asked for the host's physical monitor(s) off while it streams (umbraMonitorOff=1,
     // host_monitor.h). Implies the virtual display.
     bool host_monitor_off = false;
+    // Umbra: umbraVolume / umbraAppVolumes (stream_volume.h).
+    stream_volume::request_t volume;
     // Umbra wired pin (wired_pin.h): the launch's source address and the client's own cards.
     std::string client_address;
     std::string wired_mac;

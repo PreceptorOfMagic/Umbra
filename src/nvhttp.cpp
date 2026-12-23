@@ -31,6 +31,7 @@
 #include "host_monitor.h"
 #include "logging.h"
 #include "network.h"
+#include "stream_volume.h"  // Umbra
 #include "wired_pin.h"
 #include "nvhttp.h"
 #ifdef APOLLO_BETA_PROFILE
@@ -420,6 +421,8 @@ namespace nvhttp {
     launch_session->umbra_coop = get_arg(args, "umbraCoop", "0") == "1";
     // Umbra: the client asks for the host's physical monitor(s) off for this stream (host_monitor.h).
     launch_session->host_monitor_off = get_arg(args, "umbraMonitorOff", "0") == "1" && host_monitor::supported();
+    // Umbra: the volumes the client wants on this PC while it streams (stream_volume.h).
+    launch_session->volume = stream_volume::parse(get_arg(args, "umbraVolume", ""), get_arg(args, "umbraAppVolumes", ""));
     // Umbra: the client asks for its wired card to carry the stream (wired_pin.h).
     launch_session->wired_mac = get_arg(args, "auroraWiredMac", "");
     auto split_list = [](const std::string &text) {
@@ -1051,7 +1054,8 @@ namespace nvhttp {
     // bit 4 physical monitor off on request (umbraMonitorOff, host_monitor.h), bit 5 bit 3's encoder accepts Intel.
     {
       int caps = (wired_pin::supported() ? wired_pin::CAP_WIRED_PIN : 0) | CAP_HOST_LOG | CAP_COOP_PANE |
-                 (host_monitor::supported() ? host_monitor::CAP_MONITOR_OFF : 0);
+                 (host_monitor::supported() ? host_monitor::CAP_MONITOR_OFF : 0) |
+                 (stream_volume::supported() ? stream_volume::CAP_STREAM_VOLUME : 0);
       if (proc::gpu_hevc_encoder_installed()) {
         caps |= CAP_GPU_HEVC;
 #ifdef _WIN32
@@ -1170,6 +1174,22 @@ namespace nvhttp {
     }
 
     return named_cert_nodes;
+  }
+
+  /**
+   * Umbra: GET /umbravolume -- the PC's volume and the programs in its volume mixer, for the list Eclipse offers
+   * when it sets stream volumes (stream_volume.h). Plain text, one line each; reads only.
+   */
+  void umbravolume(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    auto named_cert_p = get_verified_cert(request);
+    if (!(named_cert_p->perm & PERM::_all_actions)) {
+      response->write(SimpleWeb::StatusCode::client_error_forbidden, "not allowed for this client");
+      response->close_connection_after_response = true;
+      return;
+    }
+    response->write(stream_volume::list());
+    response->close_connection_after_response = true;
   }
 
   /**
@@ -1956,6 +1976,7 @@ namespace nvhttp {
     https_server.resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
     https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
     https_server.resource["^/applist$"]["GET"] = applist;
+    https_server.resource["^/umbravolume$"]["GET"] = umbravolume;
     https_server.resource["^/umbralog$"]["GET"] = umbralog;
     https_server.resource["^/appasset$"]["GET"] = appasset;
     https_server.resource["^/launch$"]["GET"] = [&host_audio](auto resp, auto req) {

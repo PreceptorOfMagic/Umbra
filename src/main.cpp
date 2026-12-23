@@ -9,6 +9,7 @@
 #include <iostream>
 
 // local includes
+#include "stream_volume.h"  // Umbra
 #include "wired_pin.h"
 #include "confighttp.h"
 #include "display_device.h"
@@ -316,6 +317,7 @@ int main(int argc, char *argv[]) {
   }
 
   wired_pin::revert_leftovers();   // Umbra: pins a crash left behind (wired_pin.h)
+  stream_volume::revert_leftovers();   // Umbra: volumes a crash left changed (stream_volume.h)
 
   reed_solomon_init();
   auto input_deinit_guard = input::init();
