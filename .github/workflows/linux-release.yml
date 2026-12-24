@@ -4,20 +4,16 @@ run-name: "Linux release ${{ github.ref_name }}"
 # Builds Umbra for Linux the way packaging/linux/flatpak-umbra/DEVELOPMENT.md describes: the Flatpak
 # bundle from the manifest (which fetches the Umbra code commit it pins), every third-party source the
 # build fetched, and the project source. Pushing a tag umbra-linux-vX.Y.Z also builds every HDR extra
-# (linux-hdr-extras.yml, with its smoke tests) and, once all of it has passed, publishes the release
-# with the notes in packaging/linux/release-notes/<tag>.md. Pushes that touch this workflow or the
-# Flatpak packaging only build, so the build is known to work before a tag is made.
+# (linux-hdr-extras.yml, with its smoke tests) and publishes the release with the notes in
+# packaging/linux/release-notes/<tag>.md. An extra whose distribution cannot be built for at that
+# moment is left out of the release and named in the run's report; the Flatpak must pass.
+#
+# IT RUNS ONLY FOR THAT TAG. Try the build on the build PC before making the tag.
 
 on:
   push:
-    # Tags always run (GitHub does not apply path filters to tags); branches only for these paths.
     tags:
       - 'umbra-linux-v*'
-    branches:
-      - '**'
-    paths:
-      - .github/workflows/linux-release.yml
-      - packaging/linux/flatpak-umbra/**
 
 permissions:
   contents: read

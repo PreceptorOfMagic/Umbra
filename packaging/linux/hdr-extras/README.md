@@ -109,24 +109,24 @@ stay hardware tests.
 
 ## Building
 
-On a push or pull request that touches the patches or this directory, and weekly, the
-[Linux HDR extras workflow](../../../.github/workflows/linux-hdr-extras.yml) builds every target.
-The weekly run notices when a distribution update leaves a published extra stale or brings a
-version no patch fits. Each run's summary lists the versions it built.
+The [Linux HDR extras workflow](../../../.github/workflows/linux-hdr-extras.yml) runs only for a
+release or when started by hand. A target that cannot be built, because its distribution ships a
+version no patch fits yet or its mirror is being updated, is left out; the run's report names it.
+Each run's summary lists the versions it built. Before a release, build the targets locally (below)
+to see which patches need work.
 
 A new Linux release publishes them: pushing its tag (`umbra-linux-vX.Y.Z`) starts the
 [Linux release workflow](../../../.github/workflows/linux-release.yml), which calls this one and
-publishes the release only after every build and smoke test, and the Flatpak, have passed. Its notes
-get a table of the extras made by [`release-table.sh`](release-table.sh): what each fits and how far
+publishes the release once the Flatpak has passed, with every extra that was built and passed its
+smoke test. Its notes get a table of the extras made by [`release-table.sh`](release-table.sh): what each fits and how far
 it has been tested.
 
 To refresh the extras of an existing release, for example after a Fedora KWin update, run this
 workflow by hand with `release_tag` set to that release and `targets` to the distributions to
-rebuild. Every build and smoke test must pass first. It then attaches the tarballs (replacing older
+rebuild. It attaches the tarballs that were built and passed their smoke test (replacing older
 ones of the same name) and updates the release's `SHA256SUMS`. GitHub offers a workflow to start by
 hand only from the default branch (`release/umbra-0.5`), so the workflow file is there too; its `ref`
-input, `release/umbra-linux-0.5` unless set, picks the patches and scripts it builds, as the weekly
-run does.
+input, `release/umbra-linux-0.5` unless set, picks the patches and scripts it builds.
 
 Locally, with podman or docker:
 
