@@ -100,3 +100,7 @@ src_assets/windows/misc/gamepad/uninstall-gamepad.ps1
 
 # waits longer for a new virtual display on slow PCs
 src/platform/windows/virtual_display.cpp
+
+# Windows commands by full path: setup no longer adds Umbra to the system PATH
+docs/troubleshooting.md
+docs/getting_started.md

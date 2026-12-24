@@ -7,12 +7,13 @@ set(CPACK_NSIS_INSTALLED_ICON_NAME "${PROJECT__DIR}\\\\${PROJECT_EXE}")
 # Restores permissions on the install directory
 # Migrates config files from the root into the new config folder
 # Install service
+# Umbra: setup does not add Umbra to the system PATH. Nothing in Umbra needs it, and the step has made setup hang (PATH
+# ending in a backslash). The uninstaller still removes the entry of older versions.
 SET(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
         "${CPACK_NSIS_EXTRA_INSTALL_COMMANDS}
         IfSilent +2 0
         # ExecShell 'open' 'https://docs.lizardbyte.dev/projects/sunshine'
         nsExec::ExecToLog 'icacls \\\"$INSTDIR\\\" /reset'
-        nsExec::ExecToLog '\\\"$INSTDIR\\\\scripts\\\\update-path.bat\\\" add'
         nsExec::ExecToLog '\\\"$INSTDIR\\\\drivers\\\\sudovda\\\\install.bat\\\"'
         Pop $0
         StrCmp $0 0 DisplayReady

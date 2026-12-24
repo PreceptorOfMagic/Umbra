@@ -456,6 +456,9 @@ To get a list of available arguments, run the following command.
    @tab{ General | @code{.bash}
       sunshine --help
       @endcode }
+   @tab{ Windows | @code{.powershell}
+      & "$env:ProgramFiles\Apollo\sunshine.exe" --help
+      @endcode }
    @tab{ AppImage | @code{.bash}
       ./sunshine.AppImage --help
       @endcode }

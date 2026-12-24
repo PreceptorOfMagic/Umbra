@@ -10,6 +10,11 @@ If you forgot your credentials to the web UI, try this.
     sunshine --creds {new-username} {new-password}
     ```
   }
+  @tab{Windows | Open PowerShell as administrator and run:
+    ```powershell
+    & "$env:ProgramFiles\Apollo\sunshine.exe" --creds {new-username} {new-password}
+    ```
+  }
   @tab{AppImage | ```bash
     ./sunshine.AppImage --creds {new-username} {new-password}
     ```
