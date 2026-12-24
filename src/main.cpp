@@ -30,6 +30,12 @@
   #include "platform/windows/virtual_display.h"
 #endif
 
+#ifdef _WIN32
+namespace platf::dxgi {
+  void prepare_gpu_hevc_async();  // Umbra: display_vram.cpp, prepare_gpu_hevc()
+}
+#endif
+
 #define PROBE_DISPLAY_UUID "38F72B96-B00C-4F21-8B6C-E1BFF1602B0E"
 
 extern "C" {
@@ -398,6 +404,12 @@ int main(int argc, char *argv[]) {
   if (shutdown_event->peek()) {
     return lifetime::desired_exit_code;
   }
+
+#ifdef _WIN32
+  if (proc::gpu_hevc_encoder_installed()) {
+    platf::dxgi::prepare_gpu_hevc_async();  // Umbra
+  }
+#endif
 
   std::thread httpThread {nvhttp::start};
   std::thread configThread {confighttp::start};

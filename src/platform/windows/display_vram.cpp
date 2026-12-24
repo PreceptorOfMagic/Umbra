@@ -3,7 +3,11 @@
  * @brief Definitions for handling video ram.
  */
 // standard includes
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <mutex>
+#include <thread>
 
 // platform includes
 #include <d3dcompiler.h>
@@ -1983,6 +1987,11 @@ namespace platf::dxgi {
       return nullptr;
     }
     return device;
+  }
+
+  void prepare_gpu_hevc_async() {
+    // Detached: it must not hold up a stop of the service, and it ends with the process.
+    std::thread(prepare_gpu_hevc).detach();
   }
 
   std::unique_ptr<gpu_hevc_encode_device_t> display_vram_t::make_gpu_hevc_encode_device(const ::video::config_t& config) {

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Included inside platf::dxgi after img_d3d_t. Session opt-in only.
+/** Umbra: one agh_open at a time. The library sets its cache folder in a global at each open, and a stream that starts
+ *  while prepare_gpu_hevc() compiles gets the finished programs instead of compiling the same ones beside it. */
+static std::mutex gpu_hevc_open_mutex;
+
 class d3d_gpu_hevc_encode_device_t final: public gpu_hevc_encode_device_t {
  public:
   ~d3d_gpu_hevc_encode_device_t() override {
@@ -66,7 +70,10 @@ class d3d_gpu_hevc_encode_device_t final: public gpu_hevc_encode_device_t {
     agh_config args = {sizeof(agh_config), AGH_ABI_VERSION, uint32_t(config.width), uint32_t(config.height),
       colorspace.bit_depth, ::video::colorspace_is_hdr(colorspace) ? 1u : 0u, device.get(), kernels.c_str(), uint32_t(config.bitrate), uint32_t(config.framerate)};
     char detail[1024] = {};
-    session = open_fn(&args, detail, sizeof(detail));
+    {
+      std::lock_guard lock {gpu_hevc_open_mutex};
+      session = open_fn(&args, detail, sizeof(detail));
+    }
     if (!session) {
       BOOST_LOG(error) << "[AURORA-GPU-HEVC] open failed: " << detail;
       // Context/queue creation is the GPU runtime itself, not this session's settings (see video.h).
@@ -215,3 +222,50 @@ class d3d_gpu_hevc_encode_device_t final: public gpu_hevc_encode_device_t {
   agh_session* session = nullptr;
   std::string kernels;
 };
+
+/** Umbra: compile the GPU HEVC programs before a co-op stream needs them. Intel's driver takes 23 s for it on an HD 615
+ *  and a client gives up after 10 s without video, so the first co-op start after an installation (or a driver update)
+ *  failed: measured 2026-12-24. The library keeps the result on disk (gpu-hevc/cache), and the programs depend on the
+ *  bit depth only, not on the picture size, so the smallest session fills it. Intel only: no other driver needed it. */
+static void prepare_gpu_hevc() {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+  wchar_t path[32768];
+  DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
+  if (!length || length >= ARRAYSIZE(path)) return;
+  const auto directory = std::filesystem::path(path).parent_path() / "gpu-hevc";
+  const auto kernels = (directory / "kernels").string();
+  const auto wanted = from_utf8(config::video.adapter_name);
+  factory1_t factory;
+  if (FAILED(CreateDXGIFactory1(IID_IDXGIFactory1, (void **) &factory))) return;
+  adapter_t::pointer adapter_p;
+  for (int x = 0; factory->EnumAdapters1(x, &adapter_p) != DXGI_ERROR_NOT_FOUND; ++x) {
+    adapter_t adapter {adapter_p};
+    DXGI_ADAPTER_DESC1 desc;
+    if (FAILED(adapter->GetDesc1(&desc)) || desc.VendorId != 0x8086 || (!wanted.empty() && wanted != desc.Description)) continue;
+    for (uint32_t depth: {8u, 10u}) {
+      const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+      device_t device;
+      if (FAILED(D3D11CreateDevice(adapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            levels, ARRAYSIZE(levels), D3D11_SDK_VERSION, &device, nullptr, nullptr))) break;
+      const auto library = directory / (depth == 10 ? "aurora_gpu_hevc10.dll" : "aurora_gpu_hevc8.dll");
+      HMODULE module = LoadLibraryExW(library.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+      if (!module) return;
+      auto open_fn = reinterpret_cast<decltype(&agh_open)>(GetProcAddress(module, "agh_open"));
+      auto close_fn = reinterpret_cast<decltype(&agh_close)>(GetProcAddress(module, "agh_close"));
+      if (open_fn && close_fn) {
+        const agh_config args = {sizeof(agh_config), AGH_ABI_VERSION, 64, 64, depth, 0, device.get(), kernels.c_str(), 10000, 60};
+        char detail[1024] = {};
+        const auto start = std::chrono::steady_clock::now();
+        std::lock_guard lock {gpu_hevc_open_mutex};
+        if (auto *session = open_fn(&args, detail, sizeof(detail))) {
+          close_fn(session);
+          BOOST_LOG(info) << "[AURORA-GPU-HEVC] prepared for co-op: " << depth << "-bit in "
+            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms";
+        } else {
+          BOOST_LOG(warning) << "[AURORA-GPU-HEVC] could not prepare " << depth << "-bit: " << detail;
+        }
+      }
+      FreeLibrary(module);
+    }
+  }
+}
