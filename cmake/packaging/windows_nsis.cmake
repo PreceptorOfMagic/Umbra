@@ -25,9 +25,8 @@ SET(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
         DisplayReady:
         nsExec::ExecToLog '\\\"$INSTDIR\\\\scripts\\\\migrate-config.bat\\\"'
         nsExec::ExecToLog '\\\"$INSTDIR\\\\scripts\\\\add-firewall-rule.bat\\\"'
-        IfFileExists \\\"$INSTDIR\\\\scripts\\\\install-gamepad.ps1\\\" 0 GamepadReady
-        nsExec::ExecToLog \
-          'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\\"$INSTDIR\\\\scripts\\\\install-gamepad.ps1\\\"'
+        IfFileExists \\\"$INSTDIR\\\\scripts\\\\vigembus_installer.exe\\\" 0 GamepadReady
+        Call UmbraInstallGamepad
         Pop $0
         StrCmp $0 0 GamepadReady
         StrCmp $0 3010 GamepadReboot
@@ -36,9 +35,8 @@ SET(CPACK_NSIS_EXTRA_INSTALL_COMMANDS
         GamepadReboot:
         SetRebootFlag true
         GamepadReady:
-        IfFileExists \\\"$INSTDIR\\\\scripts\\\\install-hidhide.ps1\\\" 0 HidHideReady
-        nsExec::ExecToLog \
-          'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\\"$INSTDIR\\\\scripts\\\\install-hidhide.ps1\\\"'
+        IfFileExists \\\"$INSTDIR\\\\scripts\\\\hidhide_installer.exe\\\" 0 HidHideReady
+        Call UmbraInstallHidHide
         Pop $0
         StrCmp $0 3010 0 HidHideReady
         SetRebootFlag true
@@ -194,6 +192,30 @@ if(UMBRA_NSIS_KEEP_AT EQUAL -1)
 endif()
 string(REPLACE "${UMBRA_NSIS_KEEP}" "/SD IDYES IDYES uninst IDNO uninst_keep"
         UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
+# WHO MADE THIS AND WHAT IT INSTALLS. The template gives setup no name, publisher or version in its file properties, and its
+# welcome page does not say that drivers and a certificate are added.
+set(UMBRA_NSIS_ADMIN "  RequestExecutionLevel admin")
+set(UMBRA_NSIS_WELCOME "  !insertmacro MUI_PAGE_WELCOME")
+foreach(UMBRA_NSIS_PLACE UMBRA_NSIS_ADMIN UMBRA_NSIS_WELCOME)
+    string(FIND "${UMBRA_NSIS_TEMPLATE}" "${${UMBRA_NSIS_PLACE}}" UMBRA_NSIS_PLACE_AT)
+    if(UMBRA_NSIS_PLACE_AT EQUAL -1)
+        message(FATAL_ERROR "This CMake's NSIS template has changed: review ${UMBRA_NSIS_PLACE} in windows_nsis.cmake.")
+    endif()
+endforeach()
+string(REPLACE "/" "\\" UMBRA_SETUP_STEPS "${CMAKE_SOURCE_DIR}/cmake/packaging/umbra_setup.nsh")
+string(REPLACE "${UMBRA_NSIS_ADMIN}" "${UMBRA_NSIS_ADMIN}
+
+  VIProductVersion \"${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}.0\"
+  VIAddVersionKey \"ProductName\" \"${CMAKE_PROJECT_NAME}\"
+  VIAddVersionKey \"CompanyName\" \"${SUNSHINE_PUBLISHER_NAME}\"
+  VIAddVersionKey \"FileDescription\" \"${CMAKE_PROJECT_NAME} Setup\"
+  VIAddVersionKey \"FileVersion\" \"${PROJECT_VERSION}\"
+  VIAddVersionKey \"ProductVersion\" \"${PROJECT_VERSION}\"
+  VIAddVersionKey \"LegalCopyright\" \"Umbra contributors; GPL-3.0; see LICENSE and NOTICE\"
+
+  !include \"${UMBRA_SETUP_STEPS}\"" UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
+string(REPLACE "${UMBRA_NSIS_WELCOME}" "  !define MUI_WELCOMEPAGE_TEXT \"Umbra streams this PC's games and desktop to your other devices. It is open source: github.com/PreceptorOfMagic/Umbra$\\r$\\n$\\r$\\nBesides the program, setup adds a Windows service, firewall rules and three drivers: a virtual display (SudoVDA), a virtual gamepad (ViGEmBus) and HidHide. Windows accepts the SudoVDA driver only with its own certificate, so setup adds that too. Uninstalling Umbra can remove all of it.$\\r$\\n$\\r$\\nClick Next to continue.\"
+${UMBRA_NSIS_WELCOME}" UMBRA_NSIS_TEMPLATE "${UMBRA_NSIS_TEMPLATE}")
 set(UMBRA_NSIS_TEMPLATE_DIR "${CMAKE_BINARY_DIR}/nsis-template")
 file(WRITE "${UMBRA_NSIS_TEMPLATE_DIR}/NSIS.template.in" "${UMBRA_NSIS_TEMPLATE}")
 

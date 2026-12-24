@@ -1,4 +1,4 @@
-# Removes HidHide only when Umbra setup installed it (install-hidhide.ps1 left a marker); a HidHide the user
+# Removes HidHide only when Umbra setup installed it (umbra_setup.nsh left a marker); a HidHide the user
 # installed before Umbra stays. Never restarts the PC: MEASURED 2026-11-15 on VEGA, removing HidHide through
 # Win32_Product.Uninstall (as uninstall-gamepad.ps1 does for ViGEmBus) returned 1641 and restarted Windows at once.
 # msiexec with REBOOT=ReallySuppress reports 3010 instead, and NSIS offers the restart at the end.

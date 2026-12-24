@@ -4,6 +4,19 @@ project(sunshine_tools)
 
 include_directories(${CMAKE_SOURCE_DIR})
 
+# Umbra: give a helper program its name, publisher and version (tool_info.rc.in). project() above has cleared PROJECT_VERSION here.
+function(umbra_tool_info TOOL_NAME TOOL_DESCRIPTION)
+    set(PROJECT_VERSION ${CMAKE_PROJECT_VERSION})
+    if(NOT PROJECT_VERSION MATCHES "^([0-9]+)[.]([0-9]+)[.]([0-9]+)")
+        message(FATAL_ERROR "No version for ${TOOL_NAME}: '${PROJECT_VERSION}'")
+    endif()
+    set(PROJECT_VERSION_MAJOR ${CMAKE_MATCH_1})
+    set(PROJECT_VERSION_MINOR ${CMAKE_MATCH_2})
+    set(PROJECT_VERSION_PATCH ${CMAKE_MATCH_3})
+    configure_file(${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tool_info.rc.in ${CMAKE_CURRENT_BINARY_DIR}/${TOOL_NAME}-info.rc @ONLY)
+    target_sources(${TOOL_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/${TOOL_NAME}-info.rc)
+endfunction()
+
 add_executable(dxgi-info dxgi.cpp)
 set_target_properties(dxgi-info PROPERTIES CXX_STANDARD 23)
 target_link_libraries(dxgi-info
@@ -57,3 +70,8 @@ target_link_libraries(aurora-link
         opus       # already a dependency of sunshine itself; the mic host decodes with it
         ${PLATFORM_LIBRARIES})
 target_compile_options(aurora-link PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
+
+umbra_tool_info(dxgi-info "Umbra display and graphics card information")
+umbra_tool_info(audio-info "Umbra audio device information")
+umbra_tool_info(sunshinesvc "Umbra Host Service")
+umbra_tool_info(aurora-link "Umbra Eclipse Link")

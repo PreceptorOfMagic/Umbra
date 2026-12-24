@@ -20,7 +20,7 @@ install(FILES ${VIGEMBUS_INSTALLER}
 
 # HidHide installer (Nefarius, MIT; signed by Nefarius Software Solutions e.U.): Eclipse uses it to keep the
 # controllers given to the other co-op PC away from this PC's games when this PC is one of the two co-op PCs.
-# Installed silently by scripts/install-hidhide.ps1; removed with Umbra only if Umbra installed it.
+# Installed silently by setup itself (umbra_setup.nsh); removed with Umbra only if Umbra installed it.
 set(HIDHIDE_INSTALLER "${CMAKE_BINARY_DIR}/hidhide_installer.exe")
 file(DOWNLOAD
         "https://github.com/nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe"
