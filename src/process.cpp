@@ -216,11 +216,38 @@ namespace proc {
   }
 
 #ifdef _WIN32
-  /** Umbra: a co-op pane becomes the primary display unless the user chose a display configuration of their own. */
+  /** Umbra: is the client that asked for this session running on this very PC? */
+  static bool client_is_this_pc(const std::string &address) {
+    boost::system::error_code ec;
+    auto client = boost::asio::ip::make_address(address, ec);
+    if (ec) {
+      return false;
+    }
+    const auto plain = [](boost::asio::ip::address a) {
+      return a.is_v6() && a.to_v6().is_v4_mapped() ?
+               boost::asio::ip::address {boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, a.to_v6())} :
+               a;
+    };
+    client = plain(client);
+    if (client.is_loopback()) {
+      return true;
+    }
+    // Bindable means it is one of this PC's own addresses.
+    boost::asio::io_context context;
+    boost::asio::ip::udp::socket socket {context};
+    socket.open(client.is_v6() ? boost::asio::ip::udp::v6() : boost::asio::ip::udp::v4(), ec);
+    if (!ec) {
+      socket.bind({client, 0}, ec);
+    }
+    return !ec;
+  }
+
+  /** Umbra: a co-op pane becomes the primary display unless the user chose a display configuration of their own, or
+   *  plays on this PC: its own screen shows the joined picture then, and a client window opens on the primary one. */
   static bool coop_display_becomes_primary(const rtsp_stream::launch_session_t &session) {
     return (session.umbra_coop || session.aurora_gpu_hevc) &&
            config::video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled &&
-           !config::video.isolated_virtual_display_option;
+           !config::video.isolated_virtual_display_option && !client_is_this_pc(session.client_address);
   }
 
   /** Umbra: make the display in config::video.output_name the primary one; size, rate and HDR stay as they are. */
@@ -305,6 +332,7 @@ namespace proc {
 
       if (vDisplayDriverStatus == VDISPLAY::DRIVER_STATUS::OK) {
         select_render_adapter();
+        const std::wstring own_primary = VDISPLAY::getPrimaryDisplay();
 
         std::string device_name;
         std::string device_uuid_str;
@@ -402,6 +430,14 @@ namespace proc {
           if (config::video.isolated_virtual_display_option == true) {
             // Apply the isolated display settings
             VDISPLAY::changeDisplaySettings2(vdisplayName.c_str(), render_width, vdisplay_height, target_fps, true);
+          }
+
+          // Umbra: Windows remembers the layout of an earlier session, in which this display may have been the primary
+          // one. A client on this PC needs the PC's own screen to stay it.
+          if (launch_session->umbra_coop && !own_primary.empty() && own_primary != vdisplayName &&
+              client_is_this_pc(launch_session->client_address) && VDISPLAY::getPrimaryDisplay() == vdisplayName) {
+            BOOST_LOG(info) << "Co-op: played on this PC, so its own screen stays the primary one: "sv
+                            << (VDISPLAY::setPrimaryDisplay(own_primary.c_str()) ? "ok"sv : "FAILED"sv);
           }
 
           // Set virtual_display to true when everything went fine
