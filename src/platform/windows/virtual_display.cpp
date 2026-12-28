@@ -629,6 +629,25 @@ uint32_t renderAdapterVendor() {
 	return render_adapter_vendor;
 }
 
+// Every virtual display driver makes DXGI list the card it renders on once more, under a LUID of its own (measured
+// 2026-12-28: one RTX 2060 SUPER, three entries). True for those copies; only the real card can render for a display.
+static bool isIndirectAdapter(const LUID& luid) {
+	struct { LUID luid; UINT adapter; } open {luid, 0};
+	struct { UINT adapter; int type; void* data; UINT size; } query {};
+	const HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+	const auto open_fn = gdi ? reinterpret_cast<LONG(WINAPI*)(void*)>(GetProcAddress(gdi, "D3DKMTOpenAdapterFromLuid")) : nullptr;
+	const auto query_fn = gdi ? reinterpret_cast<LONG(WINAPI*)(void*)>(GetProcAddress(gdi, "D3DKMTQueryAdapterInfo")) : nullptr;
+	const auto close_fn = gdi ? reinterpret_cast<LONG(WINAPI*)(const UINT*)>(GetProcAddress(gdi, "D3DKMTCloseAdapter")) : nullptr;
+	if (!open_fn || !query_fn || !close_fn || open_fn(&open) < 0) {
+		return false;
+	}
+	UINT flags = 0;  // D3DKMT_ADAPTERTYPE
+	query = {open.adapter, 15 /* KMTQAITYPE_ADAPTERTYPE */, &flags, sizeof(flags)};
+	const bool ok = query_fn(&query) >= 0;
+	close_fn(&open.adapter);
+	return ok && (flags & (1u << 6));  // IndirectDisplayDevice
+}
+
 bool setRenderAdapterToDedicated() {
 	if (SUDOVDA_DRIVER_HANDLE == INVALID_HANDLE_VALUE) {
 		return false;
@@ -648,7 +667,7 @@ bool setRenderAdapterToDedicated() {
 	Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
 	for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i) {
 		DXGI_ADAPTER_DESC1 desc;
-		if (!SUCCEEDED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+		if (!SUCCEEDED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) || isIndirectAdapter(desc.AdapterLuid)) {
 			continue;
 		}
 		if ((desc.VendorId == 0x10DE || desc.VendorId == 0x1002) && desc.DedicatedVideoMemory >= dedicated_min) {
@@ -687,7 +706,7 @@ bool setRenderAdapterByName(const std::wstring& adapterName) {
 			continue;
 		}
 
-		if (std::wstring_view(desc.Description) != adapterName) {
+		if (std::wstring_view(desc.Description) != adapterName || isIndirectAdapter(desc.AdapterLuid)) {
 			continue;
 		}
 
