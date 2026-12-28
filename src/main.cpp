@@ -344,9 +344,7 @@ int main(int argc, char *argv[]) {
 
       BOOST_LOG(info) << "Creating a temporary virtual display to probe for encoders..."sv;
 
-      if (!config::video.adapter_name.empty()) {
-        VDISPLAY::setRenderAdapterByName(platf::from_utf8(config::video.adapter_name));
-      }
+      proc::select_render_adapter();
 
       VDISPLAY::createVirtualDisplay(
         probe_uuid_str.c_str(),

@@ -91,6 +91,20 @@ namespace proc {
     VDISPLAY::closeVDisplayDevice();
   }
 
+  void select_render_adapter() {
+    if (!config::video.adapter_name.empty()) {
+      VDISPLAY::setRenderAdapterByName(platf::from_utf8(config::video.adapter_name));
+      return;
+    }
+    // A laptop with two graphics chips put the virtual display, and so the encoder, on the slow one: co-op ran at
+    // 4.5 fps on Intel UHD graphics beside an RTX card (user log, 2026-12-24). An encoder the user forced belongs
+    // to one make, so then nothing is changed.
+    if (config::video.encoder.empty() && VDISPLAY::setRenderAdapterToDedicated()) {
+      BOOST_LOG(info) << "Virtual displays use this PC's dedicated graphics card (PCI vendor 0x"sv
+                      << util::hex(VDISPLAY::renderAdapterVendor()).to_string_view() << ')';
+    }
+  }
+
   void initVDisplayDriver() {
     vDisplayDriverStatus = VDISPLAY::openVDisplayDevice();
     if (vDisplayDriverStatus == VDISPLAY::DRIVER_STATUS::OK) {
@@ -98,6 +112,8 @@ namespace proc {
         onVDisplayWatchdogFailed();
         return;
       }
+      // Now, not at the first launch: Eclipse chooses the co-op encoder from EncoderVendor before it launches.
+      select_render_adapter();
     }
   }
 #endif
@@ -199,6 +215,24 @@ namespace proc {
 #endif
   }
 
+#ifdef _WIN32
+  /** Umbra: a co-op pane becomes the primary display unless the user chose a display configuration of their own. */
+  static bool coop_display_becomes_primary(const rtsp_stream::launch_session_t &session) {
+    return (session.umbra_coop || session.aurora_gpu_hevc) &&
+           config::video.dd.configuration_option == config::video_t::dd_t::config_option_e::disabled &&
+           !config::video.isolated_virtual_display_option;
+  }
+
+  /** Umbra: make the display in config::video.output_name the primary one; size, rate and HDR stay as they are. */
+  static void make_primary_display() {
+    display_device::SingleDisplayConfiguration primary;
+    primary.m_device_id = config::video.output_name;
+    primary.m_device_prep = display_device::SingleDisplayConfiguration::DevicePreparation::EnsurePrimary;
+    BOOST_LOG(info) << "Co-op: making the virtual display the primary one"sv;
+    display_device::configure_display(primary);
+  }
+#endif
+
   int proc_t::execute(const ctx_t& app, std::shared_ptr<rtsp_stream::launch_session_t> launch_session) {
     if (_app_id == input_only_app_id) {
       terminate(false, false);
@@ -270,10 +304,7 @@ namespace proc {
       }
 
       if (vDisplayDriverStatus == VDISPLAY::DRIVER_STATUS::OK) {
-        // Try set the render adapter matching the capture adapter if user has specified one
-        if (!config::video.adapter_name.empty()) {
-          VDISPLAY::setRenderAdapterByName(platf::from_utf8(config::video.adapter_name));
-        }
+        select_render_adapter();
 
         std::string device_name;
         std::string device_uuid_str;
@@ -391,7 +422,14 @@ namespace proc {
       }
     }
 
-    display_device::configure_display(config::video, *launch_session);
+    // Umbra: apps open on the PRIMARY display, so a co-op pane that was only added beside the PC's own screen showed
+    // an empty desktop while Big Picture opened next to it (user log, 2026-12-24). The other screens stay on. A display
+    // configuration chosen by the user wins.
+    if (this->virtual_display && coop_display_becomes_primary(*launch_session)) {
+      make_primary_display();
+    } else {
+      display_device::configure_display(config::video, *launch_session);
+    }
 
     // We should not preserve display state when using virtual display.
     // It is already handled by Windows properly.
@@ -712,6 +750,7 @@ namespace proc {
         display_name = platf::to_utf8(name);
         config::video.output_name = display_device::map_display_name(display_name);
         result = VDISPLAY::changeDisplaySettings(name.c_str(), session.width, vd_height, fps);
+        if (coop_display_becomes_primary(session)) make_primary_display();
         display_device::reset_persistence();
       }
       mode = {}; mode.dmSize = sizeof(mode);

@@ -48,6 +48,9 @@ namespace proc {
 
 #ifdef _WIN32
   extern VDISPLAY::DRIVER_STATUS vDisplayDriverStatus;
+  /** Umbra: pick the graphics card that renders virtual displays: the user's adapter_name, else the dedicated card
+   *  of a PC that also has built-in graphics. Call before creating a virtual display. */
+  void select_render_adapter();
 #endif
 
   typedef config::prep_cmd_t cmd_t;

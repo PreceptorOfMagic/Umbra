@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <atomic>
 #include <iostream>
 #include <vector>
 #include <setupapi.h>
@@ -621,6 +622,51 @@ bool startPingThread(std::function<void()> failCb) {
 	return true;
 }
 
+// Umbra: see renderAdapterVendor() in the header.
+static std::atomic<uint32_t> render_adapter_vendor {0};
+
+uint32_t renderAdapterVendor() {
+	return render_adapter_vendor;
+}
+
+bool setRenderAdapterToDedicated() {
+	if (SUDOVDA_DRIVER_HANDLE == INVALID_HANDLE_VALUE) {
+		return false;
+	}
+
+	Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+	if (!SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+		return false;
+	}
+
+	// Built-in graphics report little memory of their own (128 MiB for an Intel UHD, 495 MiB for a Radeon in a Ryzen
+	// 4600H). One set to 1 GiB or more in the BIOS counts as dedicated here, which leaves the choice to Windows.
+	constexpr SIZE_T dedicated_min = SIZE_T {1} << 30;
+	DXGI_ADAPTER_DESC1 best {};
+	int dedicated = 0;
+	bool built_in = false;
+	Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+	for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i) {
+		DXGI_ADAPTER_DESC1 desc;
+		if (!SUCCEEDED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+			continue;
+		}
+		if ((desc.VendorId == 0x10DE || desc.VendorId == 0x1002) && desc.DedicatedVideoMemory >= dedicated_min) {
+			best = desc;
+			++dedicated;
+		} else if ((desc.VendorId == 0x8086 || desc.VendorId == 0x1002) && desc.DedicatedVideoMemory < dedicated_min) {
+			built_in = true;
+		}
+	}
+
+	// Two dedicated cards: no way to tell which one the user wants, so Windows keeps choosing.
+	if (dedicated != 1 || !built_in || !SetRenderAdapter(SUDOVDA_DRIVER_HANDLE, best.AdapterLuid)) {
+		return false;
+	}
+	render_adapter_vendor = best.VendorId;
+	return true;
+}
+
 bool setRenderAdapterByName(const std::wstring& adapterName) {
 	if (SUDOVDA_DRIVER_HANDLE == INVALID_HANDLE_VALUE) {
 		return false;
@@ -646,6 +692,7 @@ bool setRenderAdapterByName(const std::wstring& adapterName) {
 		}
 
 		if (SetRenderAdapter(SUDOVDA_DRIVER_HANDLE, desc.AdapterLuid)) {
+			render_adapter_vendor = desc.VendorId;
 			return true;
 		}
 	}

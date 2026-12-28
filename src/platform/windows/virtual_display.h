@@ -34,6 +34,11 @@ namespace VDISPLAY {
 	DRIVER_STATUS openVDisplayDevice();
 	bool startPingThread(std::function<void()> failCb);
 	bool setRenderAdapterByName(const std::wstring& adapterName);
+	// Umbra: on a PC with built-in AND dedicated graphics, render virtual displays on the dedicated card.
+	// False, and nothing changed, on every other PC.
+	bool setRenderAdapterToDedicated();
+	// Umbra: PCI vendor of the card the driver last accepted for virtual displays; 0 = never set, Windows chooses.
+	uint32_t renderAdapterVendor();
 	std::wstring createVirtualDisplay(
 		const char* s_client_uid,
 		const char* s_client_name,

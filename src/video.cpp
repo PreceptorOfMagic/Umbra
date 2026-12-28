@@ -1091,6 +1091,20 @@ namespace video {
   static encoder_t *chosen_encoder;
 
   std::string_view encoder_vendor() {
+#ifdef _WIN32
+    // Umbra: co-op always streams a virtual display, so a card chosen for those is the one that will encode, whatever
+    // the last probe (of a laptop's own screen, say) ran on.
+    if (config::video.encoder.empty()) {
+      switch (VDISPLAY::renderAdapterVendor()) {
+        case 0x10DE:
+          return "nvidia"sv;
+        case 0x1002:
+          return "amd"sv;
+        case 0x8086:
+          return "intel"sv;
+      }
+    }
+#endif
     const auto *encoder = chosen_encoder;
     if (!encoder) {
       return {};
