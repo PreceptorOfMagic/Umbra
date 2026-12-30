@@ -2174,9 +2174,22 @@ namespace video {
           frame_timestamp = img->frame_timestamp;
           auto time_diff = *frame_timestamp - encode_frame_timestamp;
 
-          // If new frame comes in way too fast, just drop
-          if (time_diff < -frame_variation_threshold) {
-            continue;
+          // A frame that comes in way too fast waits for its turn instead of being dropped: when nothing follows it -- the
+          // last step of a menu's animation on a monitor faster than the stream -- the client would keep showing the
+          // picture before it until something else moves (Umbra). A newer frame takes its place meanwhile. Its turn is by
+          // the clock: the capture is paced already, and a frame's own time is older than its arrival.
+          while (time_diff < -frame_variation_threshold && !shutdown_event->peek()) {
+            const auto early = std::chrono::duration_cast<std::chrono::nanoseconds>(encode_frame_timestamp - frame_variation_threshold - std::chrono::steady_clock::now());
+            auto newer = early > 0ns ? images->pop(std::min(early, std::chrono::duration_cast<std::chrono::nanoseconds>(encode_frame_threshold))) : nullptr;
+            if (!newer) {
+              break;
+            }
+            img = std::move(newer);
+            frame_timestamp = img->frame_timestamp;
+            time_diff = frame_timestamp ? *frame_timestamp - encode_frame_timestamp : 0ns;
+          }
+          if (!images->running()) {
+            break;
           }
 
           if (session->convert(*img)) {
