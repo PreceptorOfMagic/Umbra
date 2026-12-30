@@ -1951,6 +1951,10 @@ namespace stream {
   namespace session {
     std::atomic_uint running_sessions;
 
+    bool any_running() {
+      return running_sessions != 0;
+    }
+
     state_e state(session_t &session) {
       return session.state.load(std::memory_order_relaxed);
     }

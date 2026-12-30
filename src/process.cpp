@@ -41,6 +41,7 @@
 
 #ifdef _WIN32
   // from_utf8() string conversion function
+  #include "platform/windows/coop_primary.h"
   #include "platform/windows/misc.h"
   #include "platform/windows/utils.h"
 
@@ -690,6 +691,11 @@ namespace proc {
     });
 
     resetHDRThread.detach();
+
+    // Umbra: Steam's "Preferred Display" makes another screen the primary one as soon as Big Picture opens.
+    if (this->virtual_display && coop_display_becomes_primary(*launch_session)) {
+      coop_primary::start(platf::from_utf8(this->display_name));
+    }
   #endif
 
     fg.disable();
@@ -915,6 +921,10 @@ namespace proc {
   void proc_t::terminate(bool immediate, bool needs_refresh) {
     std::error_code ec;
     placebo = false;
+
+#ifdef _WIN32
+    coop_primary::stop();  // before the app ends: Steam puts the primary display back itself
+#endif
 
     if (!immediate) {
       terminate_process_group(_process, _process_group, _app.exit_timeout);

@@ -39,6 +39,9 @@ namespace stream {
   };
 
   namespace session {
+    /** @brief Umbra: is any stream running? Takes no lock. */
+    bool any_running();
+
     enum class state_e : int {
       STOPPED,  ///< The session is stopped
       STOPPING,  ///< The session is stopping
