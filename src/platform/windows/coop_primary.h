@@ -11,8 +11,12 @@ namespace coop_primary {
    * @brief Watch the primary display from now on and give it back to @p display when a program takes it away.
    * @param streaming Is a client streaming right now? Must take no lock that the caller of stop() may hold.
    * @param display GDI name of the co-op pane's virtual display, e.g. \\.\DISPLAY5.
+   * @param program A window that filled the display before it was rebuilt (full_screen_program()): it is taken along.
    */
-  void start(std::wstring display, bool (*streaming)());
+  void start(std::wstring display, bool (*streaming)(), void *program = nullptr);
+
+  /** @brief The window (HWND) of the program that fills @p display, or nullptr. */
+  void *full_screen_program(const std::wstring &display);
 
   /** @brief Stop watching. Returns once the watcher has ended; harmless when none runs. */
   void stop();

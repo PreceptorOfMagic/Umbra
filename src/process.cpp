@@ -781,6 +781,9 @@ namespace proc {
       int fps = session.fps < 1000 ? session.fps * 1000 : session.fps;
       if (config::video.double_refreshrate) fps *= 2;
       auto result = VDISPLAY::changeDisplaySettings(name.c_str(), session.width, vd_height, fps);
+      // Its program would stay behind on the PC's own screen, and nothing starts it again on a resume.
+      void *const program = coop_display_becomes_primary(session) ? coop_primary::full_screen_program(name) : nullptr;
+      bool rebuilt = false;
       // THE REBUILT DISPLAY NEEDS A MOMENT, and a busy PC more than one try: this used to be a single look right after the
       // rebuild, and a laptop answered 503 to player 2's start, then took the same start seconds later (user log, 2026-12-24).
       // The first rebuild is also for a refresh rate that Windows refused.
@@ -800,6 +803,7 @@ namespace proc {
         name = VDISPLAY::createVirtualDisplay(identity.string().c_str(), device_name.c_str(),
           session.width, vd_height, fps, _launch_session->display_guid);
         if (name.empty()) continue;
+        rebuilt = true;
         display_name = platf::to_utf8(name);
         config::video.output_name = display_device::map_display_name(display_name);
         for (int wait = 0; wait < 20; ++wait) {
@@ -814,6 +818,9 @@ namespace proc {
         BOOST_LOG(error) << "[AURORA-GPU-HEVC] resumed display resize failed rc=" << result
           << " requested=" << session.width << "x" << vd_height;
         return false;
+      }
+      if (rebuilt && coop_display_becomes_primary(session)) {
+        coop_primary::start(name, stream::session::any_running, program);
       }
     }
     // Resume commands also need the current geometry, not the original launch.

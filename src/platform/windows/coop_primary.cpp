@@ -48,6 +48,8 @@ namespace coop_primary {
     constexpr auto FRONT_TIME_RESUME = 20s;
     /** Windows may refuse; it is not asked for ever. */
     constexpr int MAX_FRONT_TRIES = 6;
+    /** A program that does not follow to the rebuilt display after so many half seconds stays where it is. */
+    constexpr int MAX_FOLLOW_TRIES = 20;
 
     std::mutex control_mutex;
     std::jthread watcher;
@@ -188,7 +190,31 @@ namespace coop_primary {
       return ok || tries >= MAX_FRONT_TRIES;
     }
 
-    void watch(std::stop_token stop, std::wstring display, bool (*streaming)()) {
+    /** @return true when nothing is left to do: the program fills the display again, or will not. */
+    bool follow(HWND program, const std::wstring &display, const DEVMODEW &mode, int &tries) {
+      RECT r;
+      if (!IsWindow(program) || !GetWindowRect(program, &r)) {
+        return true;
+      }
+      const RECT screen {mode.dmPosition.x, mode.dmPosition.y, mode.dmPosition.x + (LONG) mode.dmPelsWidth, mode.dmPosition.y + (LONG) mode.dmPelsHeight};
+      if (EqualRect(&r, &screen)) {
+        if (tries) {
+          BOOST_LOG(info) << "Co-op: the running program moved along to the rebuilt virtual display"sv;
+        }
+        return true;
+      }
+      if (tries++ == MAX_FOLLOW_TRIES) {
+        BOOST_LOG(warning) << "Co-op: the running program did not follow to the rebuilt virtual display"sv;
+        return true;
+      }
+      if (IsIconic(program)) {
+        ShowWindowAsync(program, SW_RESTORE);
+      }
+      SetWindowPos(program, nullptr, screen.left, screen.top, screen.right - screen.left, screen.bottom - screen.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+      return false;
+    }
+
+    void watch(std::stop_token stop, std::wstring display, bool (*streaming)(), HWND program) {
       SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // window and screen sizes in real pixels
 
       std::mutex wait_mutex;
@@ -205,7 +231,7 @@ namespace coop_primary {
       int corrections = 0;
       std::chrono::steady_clock::time_point watch_windows_until {};
       auto front_until = std::chrono::steady_clock::now() + FRONT_TIME_START;
-      int front_tries = 0;
+      int front_tries = 0, follow_tries = 0;
       bool was_streaming = false, streamed = false;
       while (pause(500ms)) {
         const bool now_streaming = streaming();
@@ -238,6 +264,9 @@ namespace coop_primary {
         } else if (std::chrono::steady_clock::now() < watch_windows_until) {
           move_big_picture(display);
         }
+        if (primary == display && program && follow(program, display, mode, follow_tries)) {
+          program = nullptr;
+        }
         if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, front_tries)) {
           front_until = {};
         }
@@ -245,10 +274,18 @@ namespace coop_primary {
     }
   }  // namespace
 
-  void start(std::wstring display, bool (*streaming)()) {
+  void *full_screen_program(const std::wstring &display) {
+    const auto before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // the caller's thread
+    window_search_t search {display};
+    EnumWindows(find_full_screen, reinterpret_cast<LPARAM>(&search));
+    SetThreadDpiAwarenessContext(before);
+    return search.found;
+  }
+
+  void start(std::wstring display, bool (*streaming)(), void *program) {
     std::lock_guard lock {control_mutex};
     watcher = {};  // ends an earlier one first
-    watcher = std::jthread {watch, std::move(display), streaming};
+    watcher = std::jthread {watch, std::move(display), streaming, static_cast<HWND>(program)};
   }
 
   void stop() {
