@@ -492,8 +492,21 @@ namespace rtsp_stream {
      * @param launch_session Streaming session information.
      */
     void session_raise(std::shared_ptr<launch_session_t> launch_session) {
-      // If a launch event is still pending, don't overwrite it.
-      if (launch_event.view(0s)) {
+      // If a launch event is still pending, don't overwrite it -- unless it is the same client trying again: its first
+      // attempt never got here, and it now has another key, so the old event only made the new handshake hang until the
+      // client gave up (Umbra, 2026-12-31).
+      auto pending = launch_event.view(0s);
+      if (pending && !pending->unique_id.empty() && pending->unique_id == launch_session->unique_id) {
+        BOOST_LOG(info) << "A new start by the same client replaces its unfinished one"sv;
+        raised_timer.cancel();
+        if (auto replaced = launch_event.pop(0s)) {
+#ifdef APOLLO_BETA_PROFILE
+          beta_profile::release(replaced->beta_profile);
+#endif
+        }
+        pending.reset();
+      }
+      if (pending) {
 #ifdef APOLLO_BETA_PROFILE
         beta_profile::release(launch_session->beta_profile);
 #endif
