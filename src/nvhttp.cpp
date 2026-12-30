@@ -1555,7 +1555,7 @@ namespace nvhttp {
         if (no_active_sessions && !proc::proc.prepare_gpu_hevc_resume(*launch_session)) {
           tree.put("root.gamesession", 0);
           tree.put("root.<xmlattr>.status_code", 503);
-          tree.put("root.<xmlattr>.status_message", "Beta HEVC could not resize the resumed virtual display");
+          tree.put("root.<xmlattr>.status_message", "This PC could not change the size of its co-op display. Quit the app that is still running on it, then start again");
           return;
         }
 
@@ -1700,7 +1700,7 @@ namespace nvhttp {
     if (no_active_sessions && !proc::proc.prepare_gpu_hevc_resume(*launch_session)) {
       tree.put("root.resume", 0);
       tree.put("root.<xmlattr>.status_code", 503);
-      tree.put("root.<xmlattr>.status_message", "Beta HEVC could not resize the resumed virtual display");
+      tree.put("root.<xmlattr>.status_message", "This PC could not change the size of its co-op display. Quit the app that is still running on it, then start again");
       return;
     }
 

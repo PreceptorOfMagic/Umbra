@@ -772,33 +772,45 @@ namespace proc {
     }
     auto name = platf::from_utf8(display_name);
     DEVMODEW mode{}; mode.dmSize = sizeof(mode);
-    if (!EnumDisplaySettingsW(name.c_str(), ENUM_CURRENT_SETTINGS, &mode)) return false;
-    if (mode.dmPelsWidth != unsigned(session.width) || mode.dmPelsHeight != unsigned(vd_height)) {
+    const auto has_size = [&]() {
+      mode = {}; mode.dmSize = sizeof(mode);
+      return !name.empty() && EnumDisplaySettingsW(name.c_str(), ENUM_CURRENT_SETTINGS, &mode) &&
+             mode.dmPelsWidth == unsigned(session.width) && mode.dmPelsHeight == unsigned(vd_height);
+    };
+    if (!has_size()) {
       int fps = session.fps < 1000 ? session.fps * 1000 : session.fps;
       if (config::video.double_refreshrate) fps *= 2;
       auto result = VDISPLAY::changeDisplaySettings(name.c_str(), session.width, vd_height, fps);
-      if (result != ERROR_SUCCESS && _launch_session) {
+      // THE REBUILT DISPLAY NEEDS A MOMENT, and a busy PC more than one try: this used to be a single look right after the
+      // rebuild, and a laptop answered 503 to player 2's start, then took the same start seconds later (user log, 2026-12-24).
+      // The first rebuild is also for a refresh rate that Windows refused.
+      for (int attempt = 0; attempt < 3 && _launch_session && (!has_size() || (attempt == 0 && result != ERROR_SUCCESS)); ++attempt) {
         // SudoVDA can retain only the custom mode supplied when its monitor was
         // created. Recreate this paused virtual monitor with its SAME identity;
         // do not resize/crop the captured desktop or change an active stream.
         BOOST_LOG(info) << "[AURORA-GPU-HEVC] rebuilding paused virtual display for "
-          << session.width << "x" << vd_height << " after resize rc=" << result;
-        if (!VDISPLAY::removeVirtualDisplay(_launch_session->display_guid)) return false;
+          << session.width << "x" << vd_height << " after resize rc=" << result << ", attempt " << attempt + 1;
+        // Not removed: it may be gone already (the driver was restarted). Creating it says what is true.
+        if (!VDISPLAY::removeVirtualDisplay(_launch_session->display_guid)) {
+          BOOST_LOG(warning) << "[AURORA-GPU-HEVC] the paused virtual display could not be removed";
+        }
         uuid_util::uuid_t identity;
         memcpy(&identity, &_launch_session->display_guid, sizeof(GUID));
         const std::string device_name = _app.use_app_identity ? _app.name : _launch_session->device_name;
         name = VDISPLAY::createVirtualDisplay(identity.string().c_str(), device_name.c_str(),
           session.width, vd_height, fps, _launch_session->display_guid);
-        if (name.empty()) return false;
+        if (name.empty()) continue;
         display_name = platf::to_utf8(name);
         config::video.output_name = display_device::map_display_name(display_name);
-        result = VDISPLAY::changeDisplaySettings(name.c_str(), session.width, vd_height, fps);
+        for (int wait = 0; wait < 20; ++wait) {
+          result = VDISPLAY::changeDisplaySettings(name.c_str(), session.width, vd_height, fps);
+          if (result == ERROR_SUCCESS && has_size()) break;
+          std::this_thread::sleep_for(100ms);
+        }
         if (coop_display_becomes_primary(session)) make_primary_display();
         display_device::reset_persistence();
       }
-      mode = {}; mode.dmSize = sizeof(mode);
-      if (result != ERROR_SUCCESS || !EnumDisplaySettingsW(name.c_str(), ENUM_CURRENT_SETTINGS, &mode) ||
-          mode.dmPelsWidth != unsigned(session.width) || mode.dmPelsHeight != unsigned(vd_height)) {
+      if (!has_size()) {
         BOOST_LOG(error) << "[AURORA-GPU-HEVC] resumed display resize failed rc=" << result
           << " requested=" << session.width << "x" << vd_height;
         return false;
