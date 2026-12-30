@@ -14,6 +14,7 @@
  * in front: D-pad presses changed nothing, and everything once the window was in front).
  */
 // standard includes
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -48,6 +49,8 @@ namespace coop_primary {
     constexpr auto FRONT_TIME_RESUME = 20s;
     /** Windows may refuse; it is not asked for ever. */
     constexpr int MAX_FRONT_TRIES = 6;
+    /** It has to stay in front that long: Windows still moves windows about in the first seconds of a start. */
+    constexpr auto SETTLE_TIME = 5s;
     /** A program that does not follow to the rebuilt display after so many half seconds stays where it is. */
     constexpr int MAX_FOLLOW_TRIES = 20;
 
@@ -187,10 +190,13 @@ namespace coop_primary {
       if (front && front != before && !is_shell_window(front) && is_on(front, display)) {
         return false;
       }
+      if (tries >= MAX_FRONT_TRIES) {
+        return true;
+      }
       tries++;
       const bool ok = to_front(search.found);
       BOOST_LOG(info) << "Co-op: the program on the virtual display was not in front, where controllers do nothing; bringing it there: "sv << (ok ? "ok"sv : "Windows refused"sv);
-      return ok || tries >= MAX_FRONT_TRIES;
+      return ok;
     }
 
     /** @return true when nothing is left to do: the program fills the display again, or will not. */
@@ -235,12 +241,14 @@ namespace coop_primary {
       std::chrono::steady_clock::time_point watch_windows_until {};
       auto front_until = std::chrono::steady_clock::now() + FRONT_TIME_START;
       int front_tries = 0, follow_tries = 0;
+      bool settling = false;
       bool was_streaming = false, streamed = false;
       while (pause(500ms)) {
         const bool now_streaming = streaming();
         if (now_streaming && !was_streaming && streamed) {  // the player is back; somebody may have used this PC meanwhile
           front_until = std::chrono::steady_clock::now() + FRONT_TIME_RESUME;
           front_tries = 0;
+          settling = false;
           before = GetForegroundWindow();
           ignore = nullptr;  // it may be the running program itself
         }
@@ -272,8 +280,9 @@ namespace coop_primary {
         if (primary == display && program && follow(program, display, mode, follow_tries)) {
           program = nullptr;
         }
-        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, before, ignore, front_tries)) {
-          front_until = {};
+        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, before, ignore, front_tries) && !settling) {
+          settling = true;
+          front_until = std::min(front_until, std::chrono::steady_clock::now() + SETTLE_TIME);
         }
       }
     }
