@@ -1235,17 +1235,27 @@ namespace video {
     }
     capture_ctxs.emplace_back(std::move(*initial_capture_ctx));
 
+    // THE GPU HEVC CO-OP ENCODER TAKES ITS PICTURES FROM GRAPHICS MEMORY. A PC without a usable hardware encoder (an older
+    // Intel chip) captures into ordinary memory for its software one; there make_gpu_hevc_encode_device() has nothing
+    // to give, and the client only saw "connection lost" 0.3 s after the start, with no reason in this log (2026-12-31).
+    auto dev_type = encoder.platform_formats->dev_type;
+#ifdef _WIN32
+    if (capture_ctxs.front().config.aurora_gpu_hevc) {
+      dev_type = platf::mem_type_e::dxgi;
+    }
+#endif
+
     std::vector<std::string> display_names;
     int display_p = -1;
     std::shared_ptr<platf::display_t> disp;
     if (!proc::proc.display_name.empty()) {
-      disp = platf::display(encoder.platform_formats->dev_type, proc::proc.display_name, capture_ctxs.front().config);
+      disp = platf::display(dev_type, proc::proc.display_name, capture_ctxs.front().config);
     }
     if (!disp) {
       // Get all the monitor names now, rather than at boot, to
       // get the most up-to-date list available monitors
-      refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
-      disp = platf::display(encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+      refresh_displays(dev_type, display_names, display_p);
+      disp = platf::display(dev_type, display_names[display_p], capture_ctxs.front().config);
       if (disp) {
         proc::proc.display_name = display_names[display_p];
       } else {
@@ -1438,7 +1448,7 @@ namespace video {
               disp.reset();
 
               // Refresh display names since a display removal might have caused the reinitialization
-              refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, proc::proc.display_name);
+              refresh_displays(dev_type, display_names, display_p, proc::proc.display_name);
 
               // Process any pending display switch with the new list of displays
               if (switch_display_event->peek()) {
@@ -1446,7 +1456,7 @@ namespace video {
               }
 
               // reset_display() will sleep between retries
-              reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+              reset_display(disp, dev_type, display_names[display_p], capture_ctxs.front().config);
               if (disp) {
                 proc::proc.display_name = display_names[display_p];
                 break;
@@ -2269,7 +2279,11 @@ namespace video {
   std::unique_ptr<platf::encode_device_t> make_encode_device(platf::display_t &disp, const encoder_t &encoder, const config_t &config) {
     if (config.aurora_gpu_hevc) {
       BOOST_LOG(info) << "[AURORA-GPU-HEVC] explicit experimental session, CTB32/minCB16, no CPU fallback";
-      return disp.make_gpu_hevc_encode_device(config);
+      auto device = disp.make_gpu_hevc_encode_device(config);
+      if (!device) {
+        BOOST_LOG(error) << "[AURORA-GPU-HEVC] this PC could not start the co-op GPU encoder; the stream ends here";
+      }
+      return device;
     }
     std::unique_ptr<platf::encode_device_t> result;
 
