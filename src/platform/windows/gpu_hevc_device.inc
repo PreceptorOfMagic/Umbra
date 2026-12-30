@@ -223,6 +223,14 @@ class d3d_gpu_hevc_encode_device_t final: public gpu_hevc_encode_device_t {
   std::string kernels;
 };
 
+static std::atomic_bool gpu_hevc_refused {false};
+
+/** False once prepare_gpu_hevc() found that the GPU of this PC cannot run the encoder at all. An HD 4600 (2013) has no
+ *  OpenCL the encoder can use, yet serverinfo offered it: Eclipse chose it and the player saw "connection lost". */
+bool gpu_hevc_usable() {
+  return !gpu_hevc_refused;
+}
+
 /** Umbra: compile the GPU HEVC programs before a co-op stream needs them. Intel's driver takes 23 s for it on an HD 615
  *  and a client gives up after 10 s without video, so the first co-op start after an installation (or a driver update)
  *  failed: measured 2026-12-24. The library keeps the result on disk (gpu-hevc/cache), and the programs depend on the
@@ -238,10 +246,15 @@ static void prepare_gpu_hevc() {
   factory1_t factory;
   if (FAILED(CreateDXGIFactory1(IID_IDXGIFactory1, (void **) &factory))) return;
   adapter_t::pointer adapter_p;
+  bool opened = false, refused = false, other_gpu = false;
   for (int x = 0; factory->EnumAdapters1(x, &adapter_p) != DXGI_ERROR_NOT_FOUND; ++x) {
     adapter_t adapter {adapter_p};
     DXGI_ADAPTER_DESC1 desc;
-    if (FAILED(adapter->GetDesc1(&desc)) || desc.VendorId != 0x8086 || (!wanted.empty() && wanted != desc.Description)) continue;
+    if (FAILED(adapter->GetDesc1(&desc)) || (!wanted.empty() && wanted != desc.Description)) continue;
+    if (desc.VendorId != 0x8086) {
+      other_gpu = other_gpu || (desc.VendorId != 0x1414 && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE));   // 0x1414: Microsoft's
+      continue;
+    }
     for (uint32_t depth: {8u, 10u}) {
       const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
       device_t device;
@@ -259,13 +272,20 @@ static void prepare_gpu_hevc() {
         std::lock_guard lock {gpu_hevc_open_mutex};
         if (auto *session = open_fn(&args, detail, sizeof(detail))) {
           close_fn(session);
+          opened = true;
           BOOST_LOG(info) << "[AURORA-GPU-HEVC] prepared for co-op: " << depth << "-bit in "
             << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() << " ms";
         } else {
           BOOST_LOG(warning) << "[AURORA-GPU-HEVC] could not prepare " << depth << "-bit: " << detail;
+          // Only this one: anything else may be passing (the driver was just updated, memory is short).
+          refused = refused || std::string_view {detail}.contains("no supported associated OpenCL GPU");
         }
       }
       FreeLibrary(module);
     }
+  }
+  if (refused && !opened && !other_gpu) {
+    BOOST_LOG(warning) << "[AURORA-GPU-HEVC] this PC's GPU cannot run the co-op GPU encoder: clients are told it is not available here";
+    gpu_hevc_refused = true;
   }
 }

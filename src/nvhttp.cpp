@@ -57,6 +57,10 @@
    * SendMessage) are notorious for breaking. One line costs nothing and cannot do that;
    * a signature drift still fails loudly, at link time, on a symbol that names itself. */
   bool is_user_session_locked();
+
+  namespace platf::dxgi {
+    bool gpu_hevc_usable();  // Umbra: gpu_hevc_device.inc
+  }
 #endif
 
 using namespace std::literals;
@@ -1056,7 +1060,12 @@ namespace nvhttp {
       int caps = (wired_pin::supported() ? wired_pin::CAP_WIRED_PIN : 0) | CAP_HOST_LOG | CAP_COOP_PANE |
                  (host_monitor::supported() ? host_monitor::CAP_MONITOR_OFF : 0) |
                  (stream_volume::supported() ? stream_volume::CAP_STREAM_VOLUME : 0);
-      if (proc::gpu_hevc_encoder_installed()) {
+#ifdef _WIN32
+      const bool gpu_hevc = proc::gpu_hevc_encoder_installed() && platf::dxgi::gpu_hevc_usable();
+#else
+      const bool gpu_hevc = proc::gpu_hevc_encoder_installed();
+#endif
+      if (gpu_hevc) {
         caps |= CAP_GPU_HEVC;
 #ifdef _WIN32
         caps |= CAP_GPU_HEVC_INTEL;
