@@ -2165,10 +2165,10 @@ namespace video {
 
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
-        std::chrono::nanoseconds image_wait = max_frametime;
+        auto image_wait = std::chrono::duration_cast<std::chrono::nanoseconds>(max_frametime);
         if (config.umbra_coop) {
-          const auto since = std::chrono::steady_clock::now() - coop_last_encode;
-          image_wait = since < max_frametime ? std::chrono::nanoseconds(max_frametime - since) : 0ns;
+          const auto since = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - coop_last_encode);
+          image_wait = std::max(image_wait - since, std::chrono::nanoseconds::zero());
         }
         if (auto img = images->pop(image_wait)) {
           frame_timestamp = img->frame_timestamp;
