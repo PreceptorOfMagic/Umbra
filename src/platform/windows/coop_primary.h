@@ -1,6 +1,6 @@
 /**
  * @file src/platform/windows/coop_primary.h
- * @brief Umbra: keeps a co-op pane's virtual display the primary one while its session runs.
+ * @brief Umbra: keeps a co-op pane's virtual display the primary one while its session runs, and its program in front.
  */
 #pragma once
 

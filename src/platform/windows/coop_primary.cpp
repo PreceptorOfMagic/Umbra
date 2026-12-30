@@ -6,6 +6,12 @@
  * Big Picture (Big Picture > Settings > Display) and switches the PRIMARY display itself when Big Picture opens: seen
  * about 3 s after Umbra's own switch (2026-12-30). Big Picture and every game started from it are then on the PC's own
  * screen, and the player sees an empty desktop.
+ *
+ * And the program has to be IN FRONT. Windows does not let a program that a service started take the focus from the
+ * window somebody used last, so on a PC that was just in use Big Picture opened on the co-op display behind the focus:
+ * it was in the picture, and no controller did anything in it, because Steam reads controllers only while it is in
+ * front (user report 2026-12-29 "pressing anything on the controller"; reproduced 2026-12-31 with a browser-like window
+ * in front: D-pad presses changed nothing, and everything once the window was in front).
  */
 // standard includes
 #include <chrono>
@@ -16,6 +22,7 @@
 
 // platform includes
 #include <windows.h>
+#include <dwmapi.h>
 
 // local includes
 #include "coop_primary.h"
@@ -35,6 +42,12 @@ namespace coop_primary {
     /** Time for the client to connect after the launch. Later on, a session that nobody is streaming leaves the
      *  screens to whoever sits at the PC. */
     constexpr auto CONNECT_TIME = 60s;
+    /** How long after a start the program may take to open its full-screen window (a cold Steam: 20 s and more). */
+    constexpr auto FRONT_TIME_START = 90s;
+    /** The same when a player comes back to a running one. */
+    constexpr auto FRONT_TIME_RESUME = 20s;
+    /** Windows may refuse; it is not asked for ever. */
+    constexpr int MAX_FRONT_TRIES = 6;
 
     std::mutex control_mutex;
     std::jthread watcher;
@@ -95,6 +108,86 @@ namespace coop_primary {
       BOOST_LOG(info) << "Co-op: moving Steam's full-screen window to the virtual display: "sv << (moved ? "ok"sv : "FAILED"sv);
     }
 
+    bool is_shell_window(HWND window) {
+      wchar_t name[64] {};
+      GetClassNameW(window, name, ARRAYSIZE(name));
+      return window == GetShellWindow() || !wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW") || !wcscmp(name, L"Shell_TrayWnd");
+    }
+
+    bool is_on(HWND window, const std::wstring &display) {
+      MONITORINFOEXW monitor {};
+      monitor.cbSize = sizeof(monitor);
+      return GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) && display == monitor.szDevice;
+    }
+
+    /** The topmost real program that fills the display: no overlay, no wallpaper, nothing hidden by Windows. */
+    BOOL CALLBACK find_full_screen(HWND window, LPARAM param) {
+      auto &search = *reinterpret_cast<window_search_t *>(param);
+      if (!IsWindowVisible(window) || IsIconic(window) || !IsWindowEnabled(window) || is_shell_window(window) || !is_on(window, search.display) ||
+          (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW))) {
+        return TRUE;
+      }
+      DWORD cloaked = 0;
+      if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) {
+        return TRUE;
+      }
+      MONITORINFO monitor {};
+      monitor.cbSize = sizeof(monitor);
+      RECT r;
+      if (!GetWindowRect(window, &r) || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) ||
+          r.left > monitor.rcMonitor.left || r.top > monitor.rcMonitor.top || r.right < monitor.rcMonitor.right || r.bottom < monitor.rcMonitor.bottom) {
+        return TRUE;
+      }
+      search.found = window;
+      return FALSE;
+    }
+
+    bool to_front(HWND window) {
+      SetForegroundWindow(window);
+      if (GetForegroundWindow() == window) {
+        return true;
+      }
+      // Windows' rule against stealing the focus: whoever shares the input of the window in front may hand it on.
+      const HWND front = GetForegroundWindow();
+      const DWORD thread = front && !IsHungAppWindow(front) ? GetWindowThreadProcessId(front, nullptr) : 0;
+      if (thread && AttachThreadInput(GetCurrentThreadId(), thread, TRUE)) {
+        SetForegroundWindow(window);
+        AttachThreadInput(GetCurrentThreadId(), thread, FALSE);
+        if (GetForegroundWindow() == window) {
+          return true;
+        }
+      }
+      // A tap on Alt lifts it too.
+      INPUT alt[2] {};
+      alt[0].type = alt[1].type = INPUT_KEYBOARD;
+      alt[0].ki.wVk = alt[1].ki.wVk = VK_MENU;
+      alt[1].ki.dwFlags = KEYEVENTF_KEYUP;
+      SendInput(1, &alt[0], sizeof(INPUT));
+      SetForegroundWindow(window);
+      SendInput(1, &alt[1], sizeof(INPUT));
+      return GetForegroundWindow() == window;
+    }
+
+    /** @return true when nothing is left to do: the program that fills the co-op display has the focus. */
+    bool focus_program(const std::wstring &display, int &tries) {
+      const HWND front = GetForegroundWindow();
+      window_search_t search {display};
+      EnumWindows(find_full_screen, reinterpret_cast<LPARAM>(&search));
+      if (!search.found) {
+        return false;  // still starting
+      }
+      if (front == search.found) {
+        return true;
+      }
+      if (front && !is_shell_window(front) && is_on(front, display)) {
+        return false;  // something else on the co-op display is in use, a sign-in window for example: never take it away
+      }
+      tries++;
+      const bool ok = to_front(search.found);
+      BOOST_LOG(info) << "Co-op: the program on the virtual display was not in front, where controllers do nothing; bringing it there: "sv << (ok ? "ok"sv : "Windows refused"sv);
+      return ok || tries >= MAX_FRONT_TRIES;
+    }
+
     void watch(std::stop_token stop, std::wstring display, bool (*streaming)()) {
       SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // window and screen sizes in real pixels
 
@@ -111,8 +204,18 @@ namespace coop_primary {
       const auto connect_until = std::chrono::steady_clock::now() + CONNECT_TIME;
       int corrections = 0;
       std::chrono::steady_clock::time_point watch_windows_until {};
+      auto front_until = std::chrono::steady_clock::now() + FRONT_TIME_START;
+      int front_tries = 0;
+      bool was_streaming = false, streamed = false;
       while (pause(500ms)) {
-        if (std::chrono::steady_clock::now() > connect_until && !streaming()) {
+        const bool now_streaming = streaming();
+        if (now_streaming && !was_streaming && streamed) {  // the player is back; somebody may have used this PC meanwhile
+          front_until = std::chrono::steady_clock::now() + FRONT_TIME_RESUME;
+          front_tries = 0;
+        }
+        was_streaming = now_streaming;
+        streamed = streamed || now_streaming;
+        if (std::chrono::steady_clock::now() > connect_until && !now_streaming) {
           continue;
         }
         const auto primary = VDISPLAY::getPrimaryDisplay();
@@ -134,6 +237,9 @@ namespace coop_primary {
           watch_windows_until = std::chrono::steady_clock::now() + WINDOW_WATCH;
         } else if (std::chrono::steady_clock::now() < watch_windows_until) {
           move_big_picture(display);
+        }
+        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, front_tries)) {
+          front_until = {};
         }
       }
     }
