@@ -2127,6 +2127,10 @@ namespace video {
     }
 
     std::chrono::steady_clock::time_point encode_frame_timestamp;
+    // Umbra: a CO-OP pane's floor counts from the last encode START. The image wait below otherwise restarts after
+    // encode() returns, so a still pane ran at 1/(max_frametime + encode time) -- measured 2026-10-21 on SKYNET
+    // (3840x1088 NVENC): 21.4 fps against a 30 fps floor, 10.7 against 12. The primary paces the co-op composite.
+    auto coop_last_encode = std::chrono::steady_clock::now();
 
     while (true) {
       // Break out of the encoding loop if any of the following are true:
@@ -2161,7 +2165,12 @@ namespace video {
 
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
-        if (auto img = images->pop(max_frametime)) {
+        std::chrono::nanoseconds image_wait = max_frametime;
+        if (config.umbra_coop) {
+          const auto since = std::chrono::steady_clock::now() - coop_last_encode;
+          image_wait = since < max_frametime ? std::chrono::nanoseconds(max_frametime - since) : 0ns;
+        }
+        if (auto img = images->pop(image_wait)) {
           frame_timestamp = img->frame_timestamp;
           auto time_diff = *frame_timestamp - encode_frame_timestamp;
 
@@ -2187,6 +2196,7 @@ namespace video {
         }
       }
 
+      coop_last_encode = std::chrono::steady_clock::now();
       if (encode(frame_nr++, *session, packets, channel_data, frame_timestamp)) {
         BOOST_LOG(error) << "Could not encode video packet"sv;
         break;
