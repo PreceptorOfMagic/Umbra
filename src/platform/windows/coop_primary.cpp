@@ -56,6 +56,7 @@ namespace coop_primary {
 
     struct window_search_t {
       std::wstring display;
+      HWND ignore = nullptr;
       HWND found = nullptr;
     };
 
@@ -125,7 +126,7 @@ namespace coop_primary {
     /** The topmost real program that fills the display: no overlay, no wallpaper, nothing hidden by Windows. */
     BOOL CALLBACK find_full_screen(HWND window, LPARAM param) {
       auto &search = *reinterpret_cast<window_search_t *>(param);
-      if (!IsWindowVisible(window) || IsIconic(window) || !IsWindowEnabled(window) || is_shell_window(window) || !is_on(window, search.display) ||
+      if (!IsWindowVisible(window) || window == search.ignore || IsIconic(window) || !IsWindowEnabled(window) || is_shell_window(window) || !is_on(window, search.display) ||
           (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW))) {
         return TRUE;
       }
@@ -171,9 +172,9 @@ namespace coop_primary {
     }
 
     /** @return true when nothing is left to do: the program that fills the co-op display has the focus. */
-    bool focus_program(const std::wstring &display, int &tries) {
+    bool focus_program(const std::wstring &display, HWND before, HWND ignore, int &tries) {
       const HWND front = GetForegroundWindow();
-      window_search_t search {display};
+      window_search_t search {display, ignore};
       EnumWindows(find_full_screen, reinterpret_cast<LPARAM>(&search));
       if (!search.found) {
         return false;  // still starting
@@ -181,8 +182,10 @@ namespace coop_primary {
       if (front == search.found) {
         return true;
       }
-      if (front && !is_shell_window(front) && is_on(front, display)) {
-        return false;  // something else on the co-op display is in use, a sign-in window for example: never take it away
+      // The window in use before the start gives way, also on the co-op display: with the PC's monitor off that is the only
+      // screen, and everything moves there. Anything else on it is in use now, a sign-in window for example.
+      if (front && front != before && !is_shell_window(front) && is_on(front, display)) {
+        return false;
       }
       tries++;
       const bool ok = to_front(search.found);
@@ -214,7 +217,7 @@ namespace coop_primary {
       return false;
     }
 
-    void watch(std::stop_token stop, std::wstring display, bool (*streaming)(), HWND program) {
+    void watch(std::stop_token stop, std::wstring display, bool (*streaming)(), HWND program, HWND before, HWND ignore) {
       SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // window and screen sizes in real pixels
 
       std::mutex wait_mutex;
@@ -238,6 +241,8 @@ namespace coop_primary {
         if (now_streaming && !was_streaming && streamed) {  // the player is back; somebody may have used this PC meanwhile
           front_until = std::chrono::steady_clock::now() + FRONT_TIME_RESUME;
           front_tries = 0;
+          before = GetForegroundWindow();
+          ignore = nullptr;  // it may be the running program itself
         }
         was_streaming = now_streaming;
         streamed = streamed || now_streaming;
@@ -267,7 +272,7 @@ namespace coop_primary {
         if (primary == display && program && follow(program, display, mode, follow_tries)) {
           program = nullptr;
         }
-        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, front_tries)) {
+        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, before, ignore, front_tries)) {
           front_until = {};
         }
       }
@@ -282,10 +287,12 @@ namespace coop_primary {
     return search.found;
   }
 
-  void start(std::wstring display, bool (*streaming)(), void *program) {
+  void start(std::wstring display, bool (*streaming)(), bool resumed, void *program) {
     std::lock_guard lock {control_mutex};
     watcher = {};  // ends an earlier one first
-    watcher = std::jthread {watch, std::move(display), streaming, static_cast<HWND>(program)};
+    const HWND before = GetForegroundWindow();
+    // A first start: what was in front is not the program, even if it fills the screen.
+    watcher = std::jthread {watch, std::move(display), streaming, static_cast<HWND>(program), before, resumed ? nullptr : before};
   }
 
   void stop() {

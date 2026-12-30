@@ -820,7 +820,7 @@ namespace proc {
         return false;
       }
       if (rebuilt && coop_display_becomes_primary(session)) {
-        coop_primary::start(name, stream::session::any_running, program);
+        coop_primary::start(name, stream::session::any_running, true, program);
       }
     }
     // Resume commands also need the current geometry, not the original launch.
