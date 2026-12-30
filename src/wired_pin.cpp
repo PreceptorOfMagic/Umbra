@@ -81,6 +81,51 @@ namespace wired_pin {
 #endif
   }
 
+  std::string cable_address(const std::string &local_ip, const std::string &client_ip) {
+#ifdef _WIN32
+    in_addr local {}, client {};
+    if (inet_pton(AF_INET, local_ip.c_str(), &local) != 1 || inet_pton(AF_INET, client_ip.c_str(), &client) != 1) {
+      return {};  // IPv4 only
+    }
+    MIB_UNICASTIPADDRESS_TABLE *table = nullptr;
+    if (GetUnicastIpAddressTable(AF_INET, &table) != NO_ERROR) {
+      return {};
+    }
+    bool over_wifi = false;
+    std::string cable;
+    for (ULONG i = 0; i < table->NumEntries; ++i) {
+      const auto &row = table->Table[i];
+      const auto address = row.Address.Ipv4.sin_addr;
+      MIB_IF_ROW2 card {};
+      card.InterfaceLuid = row.InterfaceLuid;
+      if (GetIfEntry2(&card) != NO_ERROR || card.OperStatus != IfOperStatusUp) {
+        continue;
+      }
+      if (address.s_addr == local.s_addr) {
+        over_wifi = card.Type == IF_TYPE_IEEE80211;
+        continue;
+      }
+      // A real card with a cable in it: VPNs, virtual machines and Bluetooth call themselves Ethernet too.
+      if (card.Type != IF_TYPE_ETHERNET_CSMACD || card.PhysicalMediumType == NdisPhysicalMediumBluetooth || !card.InterfaceAndOperStatusFlags.HardwareInterface || !card.InterfaceAndOperStatusFlags.ConnectorPresent || card.MediaConnectState != MediaConnectStateConnected || row.DadState != IpDadStatePreferred) {
+        continue;
+      }
+      const auto bits = row.OnLinkPrefixLength;
+      const std::uint32_t mask = bits == 0 || bits > 32 ? 0xFFFFFFFFu : htonl(0xFFFFFFFFu << (32 - bits));
+      if ((address.s_addr & mask) != (client.s_addr & mask)) {
+        continue;
+      }
+      char text[INET_ADDRSTRLEN];
+      if (cable.empty() && inet_ntop(AF_INET, &address, text, sizeof(text))) {
+        cable = text;
+      }
+    }
+    FreeMibTable(table);
+    return over_wifi ? cable : std::string {};
+#else
+    return {};
+#endif
+  }
+
   void apply(const std::string &client_ip, const std::string &wired_mac,
              const std::vector<std::string> &own_macs, const std::vector<std::string> &own_ips) {
     if (wired_mac.empty()) {

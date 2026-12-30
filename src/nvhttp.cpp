@@ -1070,6 +1070,10 @@ namespace nvhttp {
       tree.put("root.EncoderVendor", std::string {vendor});
     }
 
+    if (const auto cable = wired_pin::cable_address(net::addr_to_normalized_string(local_endpoint.address()), net::addr_to_normalized_string(request->remote_endpoint().address())); !cable.empty()) {
+      tree.put("root.CableAddress", cable);
+    }
+
     tree.put("root.PairStatus", pair_status);
 
     if constexpr (std::is_same_v<SunshineHTTPS, T>) {

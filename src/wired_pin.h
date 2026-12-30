@@ -30,6 +30,12 @@ namespace wired_pin {
   void apply(const std::string &client_ip, const std::string &wired_mac,
              const std::vector<std::string> &own_macs, const std::vector<std::string> &own_ips);
 
+  /** A PC with a cable AND Wi-Fi answers discovery on both, and a client keeps whichever address it heard last -- then
+   *  the whole stream goes over Wi-Fi with the cable plugged in (a user's log, 2026-12-29). When a request came in
+   *  over Wi-Fi on @p local_ip, this is the address of a plugged-in network card on @p client_ip's own network, for
+   *  the client to use instead. Empty when there is nothing better, and on Linux. */
+  std::string cable_address(const std::string &local_ip, const std::string &client_ip);
+
   /** Remove every entry this process pinned (session end). */
   void revert();
 
