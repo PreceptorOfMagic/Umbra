@@ -1226,19 +1226,50 @@ namespace nvhttp {
     }
     in.seekg(0, std::ios::end);
     const auto size = static_cast<std::size_t>(in.tellg());
-    const auto start = size > want ? size - want : 0;
+    // At log level Verbose every input packet is written out in full, and a minute of play with a pad pushed the
+    // lines that matter out of the tail. Look further back, leave those packets out, then take the tail.
+    const auto look = std::min<std::size_t>(want * 32, 16 * 1024 * 1024);
+    const auto start = size > look ? size - look : 0;
     in.seekg(static_cast<std::streamoff>(start));
-    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto drop_partial_line = [](std::string &text) {
+      const auto first = text.find('\n');
+      text.erase(0, first == std::string::npos ? text.size() : first + 1);
+    };
     if (start > 0) {
-      const auto first = data.find('\n');
-      data.erase(0, first == std::string::npos ? data.size() : first + 1);
+      drop_partial_line(raw);
+    }
+    std::string data;
+    std::size_t packets = 0;
+    data.reserve(raw.size());
+    for (std::size_t at = 0; at < raw.size();) {
+      const auto newline = raw.find('\n', at);
+      const auto next = newline == std::string::npos ? raw.size() : newline + 1;
+      const std::string_view text {raw.data() + at, next - at};
+      if (text.find("]: Verbose: --begin "sv) != std::string_view::npos && text.find(" packet--"sv) != std::string_view::npos) {
+        // To the end of its "--end ... packet--" line; a packet cut off by the end of the file goes too.
+        const auto end = raw.find("--end ", next);
+        const auto after = end == std::string::npos ? end : raw.find('\n', end);
+        at = after == std::string::npos ? raw.size() : after + 1;
+        packets++;
+        continue;
+      }
+      if (text.find("]: Verbose: type ["sv) == std::string_view::npos) {
+        data.append(text);
+      }
+      at = next;
+    }
+    raw = {};
+    if (data.size() > want) {
+      data.erase(0, data.size() - want);
+      drop_partial_line(data);
     }
     static const std::regex secret_word("(password|passwd|salt|token|secret|credential|cookie)", std::regex::icase);
     static const std::regex secret_key("config: *[\\[']?[^\\]'= ]*(pass|salt|token|secret|cred|key|pin)[^\\]'= ]*[\\]']?",
                                        std::regex::icase);
     std::ostringstream out;
     out << "# Umbra host log " << config::sunshine.log_file << ": last " << data.size() << " of " << size
-        << " bytes, secrets removed\n";
+        << " bytes, secrets removed, " << packets << " input packets left out\n";
     std::istringstream lines(data);
     std::string line;
     std::size_t removed = 0;

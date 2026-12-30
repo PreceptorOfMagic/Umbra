@@ -150,7 +150,27 @@ namespace input {
     // Sunshine forces the button to be in a specific state until the gamepad state matches that of
     // Moonlight once more.
     button_state_e back_button_state;
+
+    // Umbra: what has arrived for this pad since it was plugged in, told once each (note_pad_input)
+    bool told_state = false;
+    bool told_use = false;
   };
+
+  /** Umbra: "the pad did nothing" has two halves -- nothing arrived here, or the game ignored what did. The packets
+   *  themselves are only logged at Verbose, so say once per pad that they arrive and once that it is being used. */
+  static void note_pad_input(gamepad_t &gamepad, int number, const platf::gamepad_state_t &state) {
+    if (!gamepad.told_state) {
+      gamepad.told_state = true;
+      BOOST_LOG(info) << "Gamepad "sv << number << ": the client's input arrives"sv;
+    }
+    const auto moved = [](int axis) {
+      return axis > 12000 || axis < -12000;
+    };
+    if (!gamepad.told_use && (state.buttonFlags || state.lt > 60 || state.rt > 60 || moved(state.lsX) || moved(state.lsY) || moved(state.rsX) || moved(state.rsY))) {
+      gamepad.told_use = true;
+      BOOST_LOG(info) << "Gamepad "sv << number << ": first button or stick used, passed on to Windows' gamepad "sv << gamepad.id;
+    }
+  }
 
   struct input_t {
     enum shortkey_e {
@@ -1109,6 +1129,7 @@ namespace input {
       // If this is the final event for a gamepad being removed, free the gamepad and return.
       free_gamepad(platf_input, gamepad.id);
       gamepad.id = -1;
+      gamepad.told_state = gamepad.told_use = false;
       return;
     }
 
@@ -1130,6 +1151,7 @@ namespace input {
       packet->rightStickX,
       packet->rightStickY
     };
+    note_pad_input(gamepad, packet->controllerNumber, gamepad_state);
 
     auto bf_new = gamepad_state.buttonFlags;
     switch (gamepad.back_button_state) {
