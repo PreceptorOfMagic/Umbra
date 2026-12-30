@@ -1226,8 +1226,8 @@ namespace nvhttp {
     }
     in.seekg(0, std::ios::end);
     const auto size = static_cast<std::size_t>(in.tellg());
-    // At log level Verbose every input packet is written out in full, and a minute of play with a pad pushed the
-    // lines that matter out of the tail. Look further back, leave those packets out, then take the tail.
+    // At log level Verbose every input packet and every screen of a display query is written out in full, and that
+    // pushed the lines that matter out of the tail. Look further back, leave Verbose entries out, then take the tail.
     const auto look = std::min<std::size_t>(want * 32, 16 * 1024 * 1024);
     const auto start = size > look ? size - look : 0;
     in.seekg(static_cast<std::streamoff>(start));
@@ -1240,24 +1240,23 @@ namespace nvhttp {
       drop_partial_line(raw);
     }
     std::string data;
-    std::size_t packets = 0;
+    std::size_t left_out = 0;
+    bool verbose = false;
     data.reserve(raw.size());
     for (std::size_t at = 0; at < raw.size();) {
       const auto newline = raw.find('\n', at);
       const auto next = newline == std::string::npos ? raw.size() : newline + 1;
       const std::string_view text {raw.data() + at, next - at};
-      if (text.find("]: Verbose: --begin "sv) != std::string_view::npos && text.find(" packet--"sv) != std::string_view::npos) {
-        // To the end of its "--end ... packet--" line; a packet cut off by the end of the file goes too.
-        const auto end = raw.find("--end ", next);
-        const auto after = end == std::string::npos ? end : raw.find('\n', end);
-        at = after == std::string::npos ? raw.size() : after + 1;
-        packets++;
-        continue;
+      at = next;
+      // "[2026-12-30 23:34:13.253]: Verbose: ..." begins an entry; the lines after it without a date belong to it.
+      if (text.size() > 27 && text[0] == '[' && text.substr(24, 3) == "]: "sv) {
+        verbose = text.substr(27).starts_with("Verbose: "sv);
       }
-      if (text.find("]: Verbose: type ["sv) == std::string_view::npos) {
+      if (verbose) {
+        left_out++;
+      } else {
         data.append(text);
       }
-      at = next;
     }
     raw = {};
     if (data.size() > want) {
@@ -1269,7 +1268,7 @@ namespace nvhttp {
                                        std::regex::icase);
     std::ostringstream out;
     out << "# Umbra host log " << config::sunshine.log_file << ": last " << data.size() << " of " << size
-        << " bytes, secrets removed, " << packets << " input packets left out\n";
+        << " bytes, secrets removed, " << left_out << " lines of Verbose detail left out\n";
     std::istringstream lines(data);
     std::string line;
     std::size_t removed = 0;
