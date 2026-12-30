@@ -33,6 +33,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "httpcommon.h"
+#include "stream.h"
 #include "system_tray.h"
 #include "utility.h"
 #include "video.h"
@@ -694,7 +695,7 @@ namespace proc {
 
     // Umbra: Steam's "Preferred Display" makes another screen the primary one as soon as Big Picture opens.
     if (this->virtual_display && coop_display_becomes_primary(*launch_session)) {
-      coop_primary::start(platf::from_utf8(this->display_name));
+      coop_primary::start(platf::from_utf8(this->display_name), stream::session::any_running);
     }
   #endif
 

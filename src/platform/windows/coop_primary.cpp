@@ -20,8 +20,8 @@
 // local includes
 #include "coop_primary.h"
 #include "src/logging.h"
-#include "src/platform/common.h"
-#include "src/stream.h"
+#include "misc.h"
+#include "utils.h"
 #include "virtual_display.h"
 
 using namespace std::literals;
@@ -95,7 +95,7 @@ namespace coop_primary {
       BOOST_LOG(info) << "Co-op: moving Steam's full-screen window to the virtual display: "sv << (moved ? "ok"sv : "FAILED"sv);
     }
 
-    void watch(std::stop_token stop, std::wstring display) {
+    void watch(std::stop_token stop, std::wstring display, bool (*streaming)()) {
       SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // window and screen sizes in real pixels
 
       std::mutex wait_mutex;
@@ -112,7 +112,7 @@ namespace coop_primary {
       int corrections = 0;
       std::chrono::steady_clock::time_point watch_windows_until {};
       while (pause(500ms)) {
-        if (std::chrono::steady_clock::now() > connect_until && !stream::session::any_running()) {
+        if (std::chrono::steady_clock::now() > connect_until && !streaming()) {
           continue;
         }
         const auto primary = VDISPLAY::getPrimaryDisplay();
@@ -139,10 +139,10 @@ namespace coop_primary {
     }
   }  // namespace
 
-  void start(std::wstring display) {
+  void start(std::wstring display, bool (*streaming)()) {
     std::lock_guard lock {control_mutex};
     watcher = {};  // ends an earlier one first
-    watcher = std::jthread {watch, std::move(display)};
+    watcher = std::jthread {watch, std::move(display), streaming};
   }
 
   void stop() {
