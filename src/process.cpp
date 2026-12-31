@@ -696,6 +696,10 @@ namespace proc {
     // Umbra: Steam's "Preferred Display" makes another screen the primary one as soon as Big Picture opens.
     if (this->virtual_display && coop_display_becomes_primary(*launch_session)) {
       coop_primary::start(platf::from_utf8(this->display_name), stream::session::any_running);
+    } else if (!launch_session->input_only && (!_app.cmd.empty() || !_app.detached.empty()) && !client_is_this_pc(launch_session->client_address)) {
+      // An ordinary stream that starts a program has the same trouble (user, 2026-12-31): Big Picture opened behind the window
+      // in use, and the controller did nothing. Not for the plain desktop, and not for a client on this very PC.
+      coop_primary::start({}, stream::session::any_running);
     }
   #endif
 

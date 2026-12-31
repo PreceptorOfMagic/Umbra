@@ -195,7 +195,7 @@ namespace coop_primary {
       }
       tries++;
       const bool ok = to_front(search.found);
-      BOOST_LOG(info) << "Co-op: the program on the virtual display was not in front, where controllers do nothing; bringing it there: "sv << (ok ? "ok"sv : "Windows refused"sv);
+      BOOST_LOG(info) << "The streamed program was not in front, where Steam ignores controllers; bringing it there: "sv << (ok ? "ok"sv : "Windows refused"sv);
       return ok;
     }
 
@@ -236,6 +236,7 @@ namespace coop_primary {
         return !stop.stop_requested();
       };
 
+      const bool co_op = !display.empty();
       const auto connect_until = std::chrono::steady_clock::now() + CONNECT_TIME;
       int corrections = 0;
       std::chrono::steady_clock::time_point watch_windows_until {};
@@ -258,6 +259,9 @@ namespace coop_primary {
           continue;
         }
         const auto primary = VDISPLAY::getPrimaryDisplay();
+        if (!co_op) {
+          display = primary;  // programs open there; it may change while a virtual display comes up
+        }
         DEVMODEW mode {};
         mode.dmSize = sizeof(mode);
         if (primary.empty() || !EnumDisplaySettingsW(display.c_str(), ENUM_CURRENT_SETTINGS, &mode) || mode.dmPelsWidth == 0) {
