@@ -53,6 +53,8 @@ namespace coop_primary {
     constexpr int MAX_FRONT_TRIES = 6;
     /** It has to stay in front that long: Windows still moves windows about in the first seconds of a start. */
     constexpr auto SETTLE_TIME = 5s;
+    /** A game that was running before the start: Big Picture still comes, and lies down on it ~7 s later. */
+    constexpr auto SETTLE_TIME_GAME = 30s;
     /** A program that does not follow to the rebuilt display after so many half seconds stays where it is. */
     constexpr int MAX_FOLLOW_TRIES = 20;
 
@@ -163,7 +165,7 @@ namespace coop_primary {
     /** The topmost real program that fills the display: no overlay, no wallpaper, nothing hidden by Windows. */
     BOOL CALLBACK find_full_screen(HWND window, LPARAM param) {
       auto &search = *reinterpret_cast<window_search_t *>(param);
-      if (!IsWindowVisible(window) || window == search.ignore || IsIconic(window) || !IsWindowEnabled(window) || is_shell_window(window) || !is_on(window, search.display) ||
+      if (!IsWindowVisible(window) || (window == search.ignore && !is_steam_game(window)) || IsIconic(window) || !IsWindowEnabled(window) || is_shell_window(window) || !is_on(window, search.display) ||
           (GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW))) {
         return TRUE;
       }
@@ -178,8 +180,9 @@ namespace coop_primary {
           r.left > monitor.rcMonitor.left || r.top > monitor.rcMonitor.top || r.right < monitor.rcMonitor.right || r.bottom < monitor.rcMonitor.bottom) {
         return TRUE;
       }
-      // A GAME UNDER BIG PICTURE. Coming back to a running game, Steam opens Big Picture again, above it, and shows
-      // nothing in it: a black screen whose buttons work in the game underneath (2026-12-31). Then the game is the program.
+      // A GAME UNDER BIG PICTURE. Ending a session leaves a running game alone, and the next one opens Big Picture again,
+      // above it: Steam's waiting picture, black with a turning logo, for as long as the game is not in front, and no
+      // button does anything (2026-12-31). Then the game is the program, also when it was in front before the start.
       // Only a game: a browser in full screen under Big Picture is not what the player asked for.
       if (!search.steam && is_steam_window(window)) {
         search.steam = window;
@@ -225,13 +228,14 @@ namespace coop_primary {
     }
 
     /** @return true when nothing is left to do: the program that fills the co-op display has the focus. */
-    bool focus_program(const std::wstring &display, HWND before, HWND ignore, int &tries) {
+    bool focus_program(const std::wstring &display, HWND before, HWND ignore, int &tries, bool &game) {
       const HWND front = GetForegroundWindow();
       window_search_t search {display, ignore};
       const HWND program = streamed_program(search);
       if (!program) {
         return false;  // still starting
       }
+      game = is_steam_game(program);
       if (front == program) {
         return true;
       }
@@ -293,7 +297,7 @@ namespace coop_primary {
       std::chrono::steady_clock::time_point watch_windows_until {};
       auto front_until = std::chrono::steady_clock::now() + FRONT_TIME_START;
       int front_tries = 0, follow_tries = 0;
-      bool settling = false;
+      bool settling = false, game = false;
       bool was_streaming = false, streamed = false;
       while (pause(500ms)) {
         const bool now_streaming = streaming();
@@ -335,9 +339,9 @@ namespace coop_primary {
         if (primary == display && program && follow(program, display, mode, follow_tries)) {
           program = nullptr;
         }
-        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, before, ignore, front_tries) && !settling) {
+        if (primary == display && std::chrono::steady_clock::now() < front_until && focus_program(display, before, ignore, front_tries, game) && !settling) {
           settling = true;
-          front_until = std::min(front_until, std::chrono::steady_clock::now() + SETTLE_TIME);
+          front_until = std::min(front_until, std::chrono::steady_clock::now() + (game ? SETTLE_TIME_GAME : SETTLE_TIME));
         }
       }
     }
